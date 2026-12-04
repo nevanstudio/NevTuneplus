@@ -20,7 +20,7 @@ internal data class CachedSpotifyHome(
 )
 
 internal object SpotifyHomeCache {
-    private const val FILE_NAME = "spotify_home_cache.json"
+    private const val FILE_NAME = "spotify_home_cache_v2.json"
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val lock = Any()
 

@@ -433,10 +433,9 @@ internal fun SleeveNerdStats(song: Song, modifier: Modifier = Modifier) {
 }
 
 /**
- * Previous, play/pause, next.
+ * Previous, play/pause, next, flanked by shuffle and repeat.
  *
- * [compact] is the landscape player on a phone, where the portrait player's
- * 100dp play target is a third of the window's height on its own.
+ * [compact] is the landscape player on a phone, where vertical room is tight.
  */
 @Composable
 internal fun TransportRow(
@@ -450,26 +449,45 @@ internal fun TransportRow(
      */
     previousEnabled: Boolean,
     nextEnabled: Boolean,
+    shuffleEnabled: Boolean,
+    repeatMode: Int,
+    controlsLocked: Boolean,
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
     compact: Boolean = false,
 ) {
-    val playSize = if (compact) 58.dp else 74.dp
-    val playTouch = if (compact) 76.dp else 92.dp
-    val skipSize = if (compact) 44.dp else PLAYER_SKIP_ICON_SIZE
+    val playSize = if (compact) 38.dp else 46.dp
+    val playTouch = if (compact) 52.dp else 64.dp
+    val skipSize = if (compact) 34.dp else PLAYER_SKIP_ICON_SIZE
+    val skipTouch = if (compact) 44.dp else PLAYER_SKIP_TOUCH_SIZE
+    val modeIconSize = if (compact) 18.dp else PLAYER_MODE_ICON_SIZE
+    val modeTouchSize = if (compact) 36.dp else PLAYER_MODE_TOUCH_SIZE
     Row(
         modifier = Modifier.fillMaxWidth(),
-        // SpaceAround, not SpaceEvenly: the outer margins take half a gap, so
-        // the three buttons spread a little further apart from each other.
-        horizontalArrangement = Arrangement.SpaceAround,
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        TransportModeGlyph(
+            icon = NevTunePlusIcons.Shuffle,
+            contentDescription = stringResource(
+                if (shuffleEnabled) Res.string.shuffle_on else Res.string.shuffle_off,
+            ),
+            highlighted = shuffleEnabled,
+            enabled = !controlsLocked,
+            iconSize = modeIconSize,
+            touchSize = modeTouchSize,
+            haptic = if (shuffleEnabled) Haptic.ToggleOff else Haptic.ToggleOn,
+            tapWindowMs = SHUFFLE_TAP_WINDOW_MS,
+            onClick = onToggleShuffle,
+        )
         TransportGlyph(
             icon = Res.drawable.ic_player_previous,
             contentDescription = stringResource(Res.string.widget_previous),
             size = skipSize,
-            touchSize = PLAYER_SKIP_TOUCH_SIZE,
+            touchSize = skipTouch,
             heightScale = PLAYER_SKIP_HEIGHT_SCALE,
             onClick = onPrevious,
             enabled = previousEnabled,
@@ -481,8 +499,8 @@ internal fun TransportRow(
             Box(Modifier.size(playTouch), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(
                     color = Color.White,
-                    strokeWidth = 3.dp,
-                    modifier = Modifier.size(if (compact) 30.dp else 38.dp),
+                    strokeWidth = 2.5.dp,
+                    modifier = Modifier.size(if (compact) 24.dp else 30.dp),
                 )
             }
         } else {
@@ -500,11 +518,30 @@ internal fun TransportRow(
             icon = Res.drawable.ic_player_next,
             contentDescription = stringResource(Res.string.widget_next),
             size = skipSize,
-            touchSize = PLAYER_SKIP_TOUCH_SIZE,
+            touchSize = skipTouch,
             heightScale = PLAYER_SKIP_HEIGHT_SCALE,
             onClick = onNext,
             enabled = nextEnabled,
             haptic = Haptic.SkipNext,
+        )
+        TransportModeGlyph(
+            icon = NevTunePlusIcons.Repeat,
+            contentDescription = when (repeatMode) {
+                RepeatModes.ONE -> stringResource(Res.string.repeat_one)
+                RepeatModes.ALL -> stringResource(Res.string.repeat_all)
+                else -> stringResource(Res.string.repeat_off)
+            },
+            highlighted = repeatMode != RepeatModes.OFF,
+            enabled = !controlsLocked,
+            badge = if (repeatMode == RepeatModes.ONE) "1" else null,
+            iconSize = modeIconSize,
+            touchSize = modeTouchSize,
+            haptic = when (repeatMode) {
+                RepeatModes.OFF -> Haptic.ToggleOn
+                RepeatModes.ONE -> Haptic.ToggleOff
+                else -> Haptic.Select
+            },
+            onClick = onCycleRepeat,
         )
     }
 }
@@ -846,9 +883,87 @@ private fun TransportGlyph(
     }
 }
 
-/** The skip glyphs' width, and their touch box, beside the larger play button. */
-private val PLAYER_SKIP_ICON_SIZE = 53.dp
-private val PLAYER_SKIP_TOUCH_SIZE = 53.dp
+@Composable
+private fun TransportModeGlyph(
+    icon: ImageVector,
+    contentDescription: String,
+    highlighted: Boolean,
+    enabled: Boolean,
+    iconSize: Dp,
+    touchSize: Dp,
+    haptic: Haptic,
+    onClick: () -> Unit,
+    badge: String? = null,
+    tapWindowMs: Long = 0L,
+) {
+    val haptics = rememberHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
+    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val lastTap = remember { mutableLongStateOf(-tapWindowMs) }
+    val background by animateColorAsState(
+        targetValue = if (highlighted) LocalPlayerTint.current.copy(alpha = 0.20f) else Color.Transparent,
+        animationSpec = tween(if (reduceAnimation) 0 else MotionTokens.TOGGLE_STATE_MS),
+        label = "transportModeBackground",
+    )
+    val tint by animateColorAsState(
+        targetValue = if (highlighted) {
+            Color.White.copy(alpha = if (enabled) 1f else 0.3f)
+        } else {
+            LocalPlayerTint.current.copy(alpha = if (enabled) 0.65f else 0.25f)
+        },
+        animationSpec = tween(if (reduceAnimation) 0 else MotionTokens.TOGGLE_STATE_MS),
+        label = "transportModeTint",
+    )
+    Box(
+        modifier = Modifier
+            .size(touchSize)
+            .clip(CircleShape)
+            .background(background)
+            .microPressScale(interactionSource, enabled = enabled)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = microRipple(),
+                enabled = enabled,
+            ) {
+                val now = uptimeMillis()
+                if (now - lastTap.longValue >= tapWindowMs) {
+                    lastTap.longValue = now
+                    haptics.play(haptic)
+                    onClick()
+                }
+            }
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier.size(iconSize + 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(iconSize),
+            )
+            if (badge != null) {
+                Text(
+                    text = badge,
+                    color = tint,
+                    fontSize = 9.sp,
+                    lineHeight = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.align(Alignment.TopEnd),
+                )
+            }
+        }
+    }
+}
+
+/** The skip glyphs' width, and their touch box, sized to Apple Music proportions beside play/pause. */
+private val PLAYER_SKIP_ICON_SIZE = 40.dp
+private val PLAYER_SKIP_TOUCH_SIZE = 48.dp
+private val PLAYER_MODE_ICON_SIZE = 20.dp
+private val PLAYER_MODE_TOUCH_SIZE = 40.dp
 
 /**
  * The skip glyphs are drawn a little flatter than they are wide, so the pair

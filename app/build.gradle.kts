@@ -167,7 +167,13 @@ android {
                 storePassword = storePass
                 keyAlias = alias
                 keyPassword = keyPass
+                isV1SigningEnabled = true
+                isV2SigningEnabled = true
             }
+        }
+        getByName("debug") {
+            isV1SigningEnabled = true
+            isV2SigningEnabled = true
         }
     }
 
@@ -198,9 +204,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.findByName("release")
-            // Null without a keystore to sign with: the build then produces
-            // app-release-unsigned.apk instead of failing outright.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
         /*
          * The release build, installable next to the dev and prod apps: same R8,
@@ -222,6 +226,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             // SMBJ's BouncyCastle and jspecify both ship this descriptor.
             excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"

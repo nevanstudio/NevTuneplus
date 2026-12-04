@@ -27,6 +27,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.TimeZone
 
 /** A Spotify playlist's page id in the detail stack: this plus the playlist id (or [SpotifyLibrary.LIKED_ID]). */
 const val SPOTIFY_PAGE_PREFIX = "spotify:playlist:"
@@ -111,6 +112,8 @@ object SpotifyLibrary {
     private const val REST_BASE = "https://api.spotify.com/v1"
     private const val LIBRARY = "973e511ca44261fda7eebac8b653155e7caee3675abb4fb110cc1b8c78b091c3"
     private const val PLAYLIST = "346811f856fb0b7e4f6c59f8ebea78dd081c6e2fb01b77c954b26259d5fc6763"
+    private const val KNOWN_HOME_HASH = "e8cedfc1aa7cc8bad7a83a3f39456164fbca7eb92dd626640a5910991ec898c0"
+    private const val MADE_FOR_YOU_CATEGORY_ID = "0JQ5DAqbMKFHOzuVTgTizF"
     /** The pseudo-playlist id for the Liked Songs collection, which has no playlist uri. */
     const val LIKED_ID = "liked"
     /** Spotify's own Liked Songs artwork, the purple heart; the collection has no cover of its own. */
@@ -121,7 +124,14 @@ object SpotifyLibrary {
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
             "Chrome/122.0.0.0 Safari/537.36"
     private const val HOME_LIBRARY_LIMIT = 25
-    private const val HOME_PLAYLIST_LIMIT = 50
+    private const val HOME_PLAYLIST_LIMIT = 250
+    private const val HOME_HASH_TTL_MS = 12L * 60L * 60L * 1000L
+    private val HOME_HASH_REGEX =
+        Regex("""["']home["']\s*,\s*["']query["']\s*,\s*["']([0-9a-f]{64})["']""")
+    private val WEB_PLAYER_SCRIPT_REGEX =
+        Regex("""https://open\.spotifycdn\.com/cdn/build/web-player/[A-Za-z0-9._~-]+\.js""")
+    @Volatile private var cachedHomeHash: String? = null
+    @Volatile private var homeHashCheckedAtMs = 0L
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val mediaType = "application/json; charset=utf-8".toMediaType()
 
@@ -161,6 +171,7 @@ object SpotifyLibrary {
         val playlistsDeferred = async { fetchLibraryPlaylistsSafe(headers) }
         val likedDeferred = async { fetchLikedTracksSafe(headers, HOME_LIBRARY_LIMIT) }
         val albumsDeferred = async { fetchSavedAlbumsSafe(headers, HOME_LIBRARY_LIMIT) }
+        val homeSectionsDeferred = async { fetchHomeSectionsPersonalizedSafe(headers) }
         val madeForYouDeferred = async { fetchMadeForYouSafe(headers) }
         val recentDeferred = async { fetchRecentlyPlayedSafe(headers) }
         val topDeferred = async { fetchTopTracksSafe(headers) }
@@ -168,19 +179,21 @@ object SpotifyLibrary {
         val rawPlaylists = playlistsDeferred.await()
         val likedTracks = likedDeferred.await()
         val savedAlbums = albumsDeferred.await()
+        val homePersonalized = homeSectionsDeferred.await()
         val madeForYouFromView = madeForYouDeferred.await()
         val rawRecent = recentDeferred.await()
         val rawTop = topDeferred.await()
 
         val libraryPersonalized = rawPlaylists.filter(::isSpotifyPersonalizedPlaylist)
-        val combinedPersonalized = (madeForYouFromView + libraryPersonalized)
+        val combinedPersonalized = (homePersonalized + madeForYouFromView + libraryPersonalized)
             .distinctBy { it.id }
 
-        // If Made For You view wasn't accessible or missed core mixes, search with the
-        // user's own authenticated token for Spotify-owned personalized mixes.
-        val needsMixSearch = !hasCorePersonalizedMixes(combinedPersonalized)
-        val searchedMixes = if (needsMixSearch) {
-            fetchPersonalizedMixesViaSearch(headers)
+        // Search only for the personalized mixes missing from Home/Made For You/Library
+        // so users still get Discover Weekly, Release Radar, Daily Mix 1-6, Daylist,
+        // On Repeat, Repeat Rewind, and Time Capsule without redundant REST calls.
+        val missingQueries = missingPersonalizedSearchQueries(combinedPersonalized)
+        val searchedMixes = if (missingQueries.isNotEmpty()) {
+            fetchPersonalizedMixesViaSearch(headers, missingQueries)
         } else {
             emptyList()
         }
@@ -271,7 +284,7 @@ object SpotifyLibrary {
         if (gqlResult.isSuccess) return gqlResult.getOrThrow()
         if (gqlResult.exceptionOrNull() is SpotifyAuthException) throw gqlResult.exceptionOrNull()!!
 
-        val body = restGetSafe("$REST_BASE/me/playlists?limit=$HOME_PLAYLIST_LIMIT", headers) ?: return emptyList()
+        val body = restGetSafe("$REST_BASE/me/playlists?limit=50", headers) ?: return emptyList()
         return runCatching { parseRestPlaylistsPage(json.parseToJsonElement(body).jsonObject) }.getOrDefault(emptyList())
     }
 
@@ -319,26 +332,111 @@ object SpotifyLibrary {
         return runCatching { parseRestAlbumsPage(json.parseToJsonElement(body).jsonObject) }.getOrDefault(emptyList())
     }
 
-    private fun fetchMadeForYouSafe(headers: Map<String, String>): List<SpotifyPlaylist> {
-        val body = restGetSafe("$REST_BASE/views/made-for-you?content_limit=20", headers) ?: return emptyList()
-        return runCatching { parseMadeForYouView(json.parseToJsonElement(body).jsonObject) }.getOrDefault(emptyList())
+    private fun fetchHomeSectionsPersonalizedSafe(headers: Map<String, String>): List<SpotifyPlaylist> {
+        fun queryHome(forceHashRefresh: Boolean): JsonObject {
+            val hash = resolveHomeHash(forceRefresh = forceHashRefresh)
+            val variables = buildJsonObject {
+                put("timeZone", TimeZone.getDefault().id)
+                put("sp_t", "")
+                put("facet", "")
+                put("sectionItemsLimit", 25)
+                put("includeHomeChapterVideoCards", false)
+                put("homeEndUserIntegration", "INTEGRATION_WEB_PLAYER")
+                put("includeEpisodeContentRatingsV2", false)
+            }
+            return gql("home", hash, variables, headers)
+        }
+
+        val firstAttempt = runCatching { queryHome(forceHashRefresh = false) }
+        val root = if (firstAttempt.isSuccess) {
+            firstAttempt.getOrThrow()
+        } else {
+            val error = firstAttempt.exceptionOrNull()
+            if (error is SpotifyAuthException) throw error
+            if (error?.message?.contains("PersistedQueryNotFound", ignoreCase = true) == true) {
+                val retry = runCatching { queryHome(forceHashRefresh = true) }
+                if (retry.isFailure && retry.exceptionOrNull() is SpotifyAuthException) {
+                    throw retry.exceptionOrNull()!!
+                }
+                retry.getOrNull() ?: return emptyList()
+            } else {
+                Log.d(TAG, "Pathfinder home query failed: ${error?.message}")
+                return emptyList()
+            }
+        }
+        return runCatching { parsePathfinderHomePersonalizedMixes(root) }.getOrDefault(emptyList())
     }
 
-    private suspend fun fetchPersonalizedMixesViaSearch(headers: Map<String, String>): List<SpotifyPlaylist> = coroutineScope {
-        val queries = listOf("Daily Mix", "Discover Weekly", "Release Radar", "On Repeat")
-        queries.map { query ->
-            async(Dispatchers.IO) {
-                val url = "$REST_BASE/search".toHttpUrl().newBuilder()
-                    .addQueryParameter("q", query)
-                    .addQueryParameter("type", "playlist")
-                    .addQueryParameter("limit", "8")
-                    .build()
-                    .toString()
-                val body = restGetSafe(url, headers) ?: return@async emptyList()
-                runCatching { parsePersonalizedSearchPlaylists(json.parseToJsonElement(body).jsonObject) }
-                    .getOrDefault(emptyList())
-            }
-        }.flatMap { it.await() }
+    private fun resolveHomeHash(forceRefresh: Boolean): String {
+        val now = System.currentTimeMillis()
+        val cached = cachedHomeHash
+        if (!forceRefresh && cached != null && now - homeHashCheckedAtMs < HOME_HASH_TTL_MS) {
+            return cached
+        }
+        homeHashCheckedAtMs = now
+        val lookedUp = runCatching {
+            val html = restGetPlain("https://open.spotify.com/") ?: return@runCatching null
+            WEB_PLAYER_SCRIPT_REGEX.findAll(html)
+                .map { it.value }
+                .distinct()
+                .take(8)
+                .firstNotNullOfOrNull { scriptUrl ->
+                    val js = restGetPlain(scriptUrl) ?: return@firstNotNullOfOrNull null
+                    HOME_HASH_REGEX.find(js)?.groupValues?.get(1)
+                }
+        }.getOrNull()
+        if (lookedUp != null) cachedHomeHash = lookedUp
+        return cachedHomeHash ?: KNOWN_HOME_HASH
+    }
+
+    private fun restGetPlain(url: String): String? {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", USER_AGENT)
+            .build()
+        return Http.client.newCall(request).execute().use { response ->
+            if (response.isSuccessful) response.body.string() else null
+        }
+    }
+
+    private fun fetchMadeForYouSafe(headers: Map<String, String>): List<SpotifyPlaylist> {
+        val viewBody = restGetSafe("$REST_BASE/views/made-for-you?content_limit=50", headers)
+        val fromView = viewBody?.let { body ->
+            runCatching { parseMadeForYouView(json.parseToJsonElement(body).jsonObject) }.getOrDefault(emptyList())
+        }.orEmpty()
+        if (fromView.isNotEmpty()) return fromView
+
+        val categoryBody = restGetSafe(
+            "$REST_BASE/browse/categories/$MADE_FOR_YOU_CATEGORY_ID/playlists?limit=50",
+            headers,
+        ) ?: return emptyList()
+        return runCatching {
+            parseMadeForYouView(json.parseToJsonElement(categoryBody).jsonObject)
+        }.getOrDefault(emptyList())
+    }
+
+    private suspend fun fetchPersonalizedMixesViaSearch(
+        headers: Map<String, String>,
+        queries: List<String>,
+    ): List<SpotifyPlaylist> = coroutineScope {
+        val results = mutableListOf<SpotifyPlaylist>()
+        // Batch search requests in small groups so Spotify REST search does not 429.
+        for (batch in queries.chunked(3)) {
+            results += batch.map { query ->
+                async(Dispatchers.IO) {
+                    val url = "$REST_BASE/search".toHttpUrl().newBuilder()
+                        .addQueryParameter("q", query)
+                        .addQueryParameter("type", "playlist")
+                        .addQueryParameter("limit", "20")
+                        .build()
+                        .toString()
+                    val body = restGetSafe(url, headers) ?: return@async emptyList()
+                    runCatching { parsePersonalizedSearchPlaylists(json.parseToJsonElement(body).jsonObject) }
+                        .getOrDefault(emptyList())
+                }
+            }.flatMap { it.await() }
+        }
+        results
     }
 
     private fun fetchRecentlyPlayedSafe(headers: Map<String, String>): List<SpotifyTrack> {
@@ -488,23 +586,49 @@ private val PERSONALIZED_MIX_TITLES = listOf(
     "repeat rewind",
     "daylist",
     "time capsule",
+    "your top songs",
+    "blend",
 )
 
-internal fun isSpotifyPersonalizedPlaylist(playlist: SpotifyPlaylist): Boolean {
-    val name = playlist.name.trim().lowercase()
-    val owner = playlist.owner?.trim().orEmpty()
-    val ownedBySpotify = owner.equals("Spotify", ignoreCase = true) ||
-        owner.startsWith("Made for", ignoreCase = true)
-    if (!ownedBySpotify && owner.isNotEmpty()) return false
-    return PERSONALIZED_MIX_TITLES.any { title -> name.startsWith(title) || name == title }
+private val PERSONALIZED_SEARCH_QUERIES = listOf(
+    "Discover Weekly",
+    "Release Radar",
+    "Daily Mix 1",
+    "Daily Mix 2",
+    "Daily Mix 3",
+    "Daily Mix 4",
+    "Daily Mix 5",
+    "Daily Mix 6",
+    "daylist",
+    "On Repeat",
+    "Repeat Rewind",
+    "Time Capsule",
+)
+
+internal fun isSpotifyOwnedOrMadeFor(owner: String?): Boolean {
+    val trimmed = owner?.trim().orEmpty()
+    return trimmed.equals("Spotify", ignoreCase = true) ||
+        trimmed.startsWith("Made for", ignoreCase = true)
 }
 
-private fun hasCorePersonalizedMixes(playlists: List<SpotifyPlaylist>): Boolean {
-    val names = playlists.map { it.name.lowercase() }
-    val hasDailyMix = names.any { it.startsWith("daily mix") }
-    val hasDiscover = names.any { it.contains("discover weekly") }
-    val hasRadar = names.any { it.contains("release radar") }
-    return hasDailyMix && hasDiscover && hasRadar
+internal fun isSpotifyPersonalizedPlaylist(
+    playlist: SpotifyPlaylist,
+    allowGenreMixSuffix: Boolean = true,
+): Boolean {
+    val name = playlist.name.trim().lowercase()
+    val owner = playlist.owner?.trim().orEmpty()
+    if (!isSpotifyOwnedOrMadeFor(owner) && owner.isNotEmpty()) return false
+    if (PERSONALIZED_MIX_TITLES.any { title -> name.startsWith(title) || name == title }) return true
+    if (name == "dj" || name == "dj x") return true
+    return allowGenreMixSuffix && name.endsWith(" mix") && isSpotifyOwnedOrMadeFor(owner)
+}
+
+internal fun missingPersonalizedSearchQueries(existing: List<SpotifyPlaylist>): List<String> {
+    val existingNames = existing.map { it.name.trim().lowercase() }.toSet()
+    return PERSONALIZED_SEARCH_QUERIES.filter { query ->
+        val q = query.lowercase()
+        existingNames.none { it == q || it.startsWith("$q ") }
+    }
 }
 
 internal fun orderPersonalizedMixes(playlists: List<SpotifyPlaylist>): List<SpotifyPlaylist> {
@@ -517,7 +641,8 @@ internal fun orderPersonalizedMixes(playlists: List<SpotifyPlaylist>): List<Spot
             lower == "daylist" -> 3
             lower == "on repeat" -> 4
             lower == "repeat rewind" -> 5
-            else -> 6
+            lower == "time capsule" -> 6
+            else -> 7
         }
     }
     return playlists.sortedWith(compareBy({ priority(it.name) }, { it.name }))
@@ -640,12 +765,63 @@ internal fun parseRestPlaylistsPage(root: JsonObject): List<SpotifyPlaylist> =
         parseRestPlaylistObject(element as? JsonObject ?: return@mapNotNull null)
     }
 
-internal fun parseMadeForYouView(root: JsonObject): List<SpotifyPlaylist> =
-    root.obj("content")?.arr("items").orEmpty().mapNotNull { element ->
+internal fun parseMadeForYouView(root: JsonObject): List<SpotifyPlaylist> {
+    val items = root.obj("content")?.arr("items")
+        ?: root.obj("playlists")?.arr("items")
+        ?: return emptyList()
+    return items.mapNotNull { element ->
         val playlist = parseRestPlaylistObject(element as? JsonObject ?: return@mapNotNull null)
             ?: return@mapNotNull null
-        playlist.takeIf { isSpotifyPersonalizedPlaylist(it) || it.owner.equals("Spotify", ignoreCase = true) }
+        playlist.takeIf { isSpotifyPersonalizedPlaylist(it) || isSpotifyOwnedOrMadeFor(it.owner) }
     }
+}
+
+internal fun parsePathfinderHomePersonalizedMixes(root: JsonObject): List<SpotifyPlaylist> {
+    val home = root.obj("data")?.obj("home") ?: return emptyList()
+    val sections = home.obj("sectionContainer")?.obj("sections")?.arr("items")
+        ?: home.obj("sections")?.arr("items")
+        ?: return emptyList()
+    val collected = mutableListOf<SpotifyPlaylist>()
+    for (sectionEl in sections) {
+        val section = sectionEl as? JsonObject ?: continue
+        val sectionTitle = (
+            section.obj("data")?.obj("title")?.str("transformedLabel")
+                ?: section.obj("data")?.obj("title")?.str("text")
+                ?: ""
+            ).trim().lowercase()
+        val isPersonalizedSection = sectionTitle.contains("made for") ||
+            sectionTitle.contains("top mixes") ||
+            sectionTitle.contains("your mixes") ||
+            sectionTitle.contains("recommended") ||
+            sectionTitle.contains("discover") ||
+            sectionTitle.contains("uniquely yours")
+        val items = section.obj("sectionItems")?.arr("items").orEmpty()
+        for (itemEl in items) {
+            val item = itemEl as? JsonObject ?: continue
+            val content = item.obj("content") ?: continue
+            val data = content.obj("data") ?: continue
+            val typeName = data.str("__typename").orEmpty()
+            val uri = item.str("uri") ?: content.str("_uri") ?: content.str("uri") ?: data.str("uri") ?: continue
+            if (!typeName.contains("Playlist", ignoreCase = true) && !uri.startsWith("spotify:playlist:")) {
+                continue
+            }
+            val name = data.str("name")?.takeIf { it.isNotBlank() } ?: continue
+            val owner = data.obj("ownerV2")?.obj("data")?.str("name")
+            val playlist = SpotifyPlaylist(
+                id = uri.substringAfterLast(":"),
+                name = name,
+                owner = owner,
+                imageUrl = coverUrl(data.obj("images")),
+            )
+            if (isSpotifyPersonalizedPlaylist(playlist) ||
+                (isPersonalizedSection && (isSpotifyOwnedOrMadeFor(owner) || owner.isNullOrBlank()))
+            ) {
+                collected += playlist
+            }
+        }
+    }
+    return collected.distinctBy { it.id }
+}
 
 internal fun parsePersonalizedSearchPlaylists(root: JsonObject): List<SpotifyPlaylist> =
     root.obj("playlists")?.arr("items").orEmpty().mapNotNull { element ->
@@ -653,10 +829,10 @@ internal fun parsePersonalizedSearchPlaylists(root: JsonObject): List<SpotifyPla
         val ownerObj = obj.obj("owner")
         val ownerId = ownerObj?.str("id").orEmpty()
         val ownerName = ownerObj?.str("display_name")
-        val isSpotifyOwned = ownerId == "spotify" || ownerName.equals("Spotify", ignoreCase = true)
+        val isSpotifyOwned = ownerId == "spotify" || isSpotifyOwnedOrMadeFor(ownerName)
         if (!isSpotifyOwned) return@mapNotNull null
         val playlist = parseRestPlaylistObject(obj) ?: return@mapNotNull null
-        playlist.takeIf { isSpotifyPersonalizedPlaylist(it) }
+        playlist.takeIf { isSpotifyPersonalizedPlaylist(it, allowGenreMixSuffix = false) }
     }
 
 internal fun parseRestAlbumsPage(root: JsonObject): List<SpotifyAlbum> =

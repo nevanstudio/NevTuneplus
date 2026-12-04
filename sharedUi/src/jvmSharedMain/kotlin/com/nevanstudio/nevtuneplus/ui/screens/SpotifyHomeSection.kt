@@ -63,6 +63,8 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 private const val SPOTIFY_TRACKS_PER_COLUMN = 3
+private const val SPOTIFY_PLAYLIST_GRID_COLUMNS = 2
+private const val SPOTIFY_PLAYLIST_GRID_LIMIT = 4
 
 internal fun SpotifyPlaylist.toHomeShelfItem(playlistLabel: String): ShelfItem = ShelfItem(
     title = name,
@@ -207,28 +209,16 @@ private fun FromYourSpotifySection(
 
         if (showPlaylists) {
             val playlistItems = remember(feed.playlists, playlistLabel) {
-                feed.playlists.map { it.toHomeShelfItem(playlistLabel) }
+                feed.playlists.take(SPOTIFY_PLAYLIST_GRID_LIMIT).map { it.toHomeShelfItem(playlistLabel) }
             }
-            val itemKeys = remember(playlistItems) { playlistItems.stableShelfComposeKeys() }
             if (showLikedSongs || showSavedAlbums) {
                 SpotifySubSectionLabel(stringResource(Res.string.spotify_playlists_label))
             }
-            ShelfRow(
-                contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
-                horizontalArrangement = Arrangement.spacedBy(HOME_CARD_SPACING),
-            ) {
-                itemsIndexed(playlistItems, key = { index, _ -> "sp_pl:${itemKeys[index]}" }) { _, item ->
-                    CompactDiscoveryCard(
-                        item = item,
-                        onClick = { onItemClick(item, sectionTitle) },
-                        onLongPress = onItemLongPress?.let { { it(item) } },
-                        width = HOME_COMPACT_CARD_WIDTH,
-                        tonalContainer = false,
-                        isCurrent = false,
-                        isPlaying = false,
-                    )
-                }
-            }
+            SpotifyPlaylistGrid(
+                items = playlistItems,
+                onItemClick = { item -> onItemClick(item, sectionTitle) },
+                onItemLongPress = onItemLongPress,
+            )
         }
 
         if (showLikedSongs) {
@@ -333,6 +323,45 @@ private fun SpotifySubSectionLabel(label: String) {
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 4.dp),
     )
+}
+
+@Composable
+private fun SpotifyPlaylistGrid(
+    items: List<ShelfItem>,
+    onItemClick: (ShelfItem) -> Unit,
+    onItemLongPress: ((ShelfItem) -> Unit)?,
+) {
+    val rows = remember(items) { items.chunked(SPOTIFY_PLAYLIST_GRID_COLUMNS) }
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PAGE_GUTTER),
+    ) {
+        val cardWidth = ((maxWidth - HOME_CARD_SPACING * (SPOTIFY_PLAYLIST_GRID_COLUMNS - 1)) /
+            SPOTIFY_PLAYLIST_GRID_COLUMNS).coerceAtMost(200.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            rows.forEach { rowItems ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(HOME_CARD_SPACING),
+                ) {
+                    rowItems.forEach { item ->
+                        CompactDiscoveryCard(
+                            item = item,
+                            onClick = { onItemClick(item) },
+                            onLongPress = onItemLongPress?.let { { it(item) } },
+                            width = cardWidth,
+                            tonalContainer = false,
+                            isCurrent = false,
+                            isPlaying = false,
+                        )
+                    }
+                    repeat(SPOTIFY_PLAYLIST_GRID_COLUMNS - rowItems.size) {
+                        Spacer(Modifier.width(cardWidth))
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

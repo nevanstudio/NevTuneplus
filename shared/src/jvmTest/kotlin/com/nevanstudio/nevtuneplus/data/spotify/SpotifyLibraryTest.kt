@@ -141,6 +141,51 @@ class SpotifyLibraryTest {
         assertEquals(listOf("t1"), deduped1.map { it.id })
         assertEquals(listOf("t3"), deduped2.map { it.id })
         assertTrue(isSpotifyPersonalizedPlaylist(SpotifyPlaylist("1", "Daily Mix 2", "Spotify", null)))
+        assertTrue(isSpotifyPersonalizedPlaylist(SpotifyPlaylist("3", "Pop Mix", "Made for Alex", null)))
         assertFalse(isSpotifyPersonalizedPlaylist(SpotifyPlaylist("2", "Daily Mix 2", "Alex", null)))
+    }
+
+    @Test
+    fun parsesPathfinderHomePersonalizedMixesAndComputesMissingSearchQueries() {
+        val homeRoot = json.parseToJsonElement(
+            """
+            {"data":{"home":{"sectionContainer":{"sections":{"items":[
+              {"data":{"title":{"transformedLabel":"Made For Alex"}},"sectionItems":{"items":[
+                {"uri":"spotify:playlist:dw1","content":{"data":{"__typename":"Playlist","name":"Discover Weekly","ownerV2":{"data":{"name":"Made for Alex"}},"images":{"items":[{"sources":[{"url":"https://img/dw","width":300}]}]}}}},
+                {"uri":"spotify:playlist:dm2","content":{"data":{"__typename":"Playlist","name":"Daily Mix 2","ownerV2":{"data":{"name":"Spotify"}},"images":[]}}},
+                {"uri":"spotify:playlist:pm1","content":{"data":{"__typename":"Playlist","name":"Pop Mix","ownerV2":{"data":{"name":"Spotify"}},"images":[]}}}
+              ]}},
+              {"data":{"title":{"transformedLabel":"Popular playlists"}},"sectionItems":{"items":[
+                {"uri":"spotify:playlist:user1","content":{"data":{"__typename":"Playlist","name":"Workout Hits","ownerV2":{"data":{"name":"RandomUser"}},"images":[]}}}
+              ]}}
+            ]}}}}}
+            """.trimIndent(),
+        ).jsonObject
+        val homeMixes = parsePathfinderHomePersonalizedMixes(homeRoot)
+        assertEquals(setOf("dw1", "dm2", "pm1"), homeMixes.map { it.id }.toSet())
+
+        val missing = missingPersonalizedSearchQueries(homeMixes)
+        assertFalse("Discover Weekly" in missing)
+        assertFalse("Daily Mix 2" in missing)
+        assertTrue("Release Radar" in missing)
+        assertTrue("Daily Mix 1" in missing)
+        assertTrue("Daily Mix 6" in missing)
+        assertTrue("daylist" in missing)
+    }
+
+    @Test
+    fun acceptsMadeForOwnerInPersonalizedSearchResults() {
+        val searchRoot = json.parseToJsonElement(
+            """
+            {"playlists":{"items":[
+              null,
+              {"id":"dl1","name":"daylist","owner":{"id":"spotify_user","display_name":"Made for Alex"},"images":[]},
+              {"id":"rr2","name":"Repeat Rewind","owner":{"id":"spotify","display_name":"Spotify"},"images":[]},
+              {"id":"tc1","name":"Time Capsule","owner":{"id":"spotify","display_name":"Spotify"},"images":[]}
+            ]}}
+            """.trimIndent(),
+        ).jsonObject
+        val parsed = parsePersonalizedSearchPlaylists(searchRoot)
+        assertEquals(setOf("dl1", "rr2", "tc1"), parsed.map { it.id }.toSet())
     }
 }

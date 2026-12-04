@@ -1938,9 +1938,14 @@ fun NowPlayingScreen(
                                     previousEnabled = !controlsLocked &&
                                         (hasPrevious || pastRestartPoint),
                                     nextEnabled = !controlsLocked && hasNext,
+                                    shuffleEnabled = shuffleEnabled,
+                                    repeatMode = repeatMode,
+                                    controlsLocked = controlsLocked,
                                     onPrevious = onPrevious,
                                     onPlayPause = onPlayPause,
                                     onNext = onNext,
+                                    onToggleShuffle = onToggleShuffle,
+                                    onCycleRepeat = onCycleRepeat,
                                     compact = compact,
                                 )
                             },
@@ -3629,9 +3634,14 @@ fun NowPlayingScreen(
                         previousEnabled = !controlsLocked &&
                             (hasPrevious || pastRestartPoint),
                         nextEnabled = !controlsLocked && hasNext,
+                        shuffleEnabled = shuffleEnabled,
+                        repeatMode = repeatMode,
+                        controlsLocked = controlsLocked,
                         onPrevious = onPrevious,
                         onPlayPause = onPlayPause,
                         onNext = onNext,
+                        onToggleShuffle = onToggleShuffle,
+                        onCycleRepeat = onCycleRepeat,
                     )
 
                     // Keep the volume slot's full footprint when its contents are
