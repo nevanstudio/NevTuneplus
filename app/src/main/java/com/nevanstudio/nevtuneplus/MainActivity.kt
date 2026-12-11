@@ -25,9 +25,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.EnterTransition
@@ -349,6 +348,7 @@ import com.nevanstudio.nevtuneplus.ui.screens.MoodGenrePlaylistsScreen
 import com.nevanstudio.nevtuneplus.ui.screens.SearchScreen
 import com.nevanstudio.nevtuneplus.data.settings.SongSort
 import com.nevanstudio.nevtuneplus.ui.onboarding.OnboardingScreen
+import com.nevanstudio.nevtuneplus.ui.onboarding.rememberOnboardingReduceMotion
 import com.nevanstudio.nevtuneplus.ui.replay.ReplayScreen
 import com.nevanstudio.nevtuneplus.ui.replay.cards
 import com.nevanstudio.nevtuneplus.ui.replay.ReplayShareSheet
@@ -803,7 +803,7 @@ private fun NevTunePlusApp(
     }
 
     SystemBarIcons(
-        dark = !darkTheme && !showNowPlaying && route != AppRoute.Replay && replayStory == null,
+        dark = !darkTheme && !showNowPlaying && !onboardingVisible && route != AppRoute.Replay && replayStory == null,
     )
 
     val homeState by viewModel.home.collectAsStateWithLifecycle()
@@ -5365,14 +5365,22 @@ LibraryScreen(
         }
 
         // ---- Welcome (once; under the sign-in WebView it can open) ----
-        // There from the first frame, so no way in; on the way out it drops
-        // like a dismissed sheet onto the app it was standing in front of.
+        val onboardingReduceMotion = rememberOnboardingReduceMotion()
+        val onboardingFadeMs = if (onboardingReduceMotion) 150 else 250
         AnimatedVisibility(
             visibleState = onboardingShown,
-            enter = EnterTransition.None,
-            exit = slideOutVertically(
-                tween<IntOffset>(durationMillis = 560, easing = OnboardingDismissEasing),
-            ) { it },
+            enter = fadeIn(
+                androidx.compose.animation.core.tween(
+                    durationMillis = onboardingFadeMs,
+                    easing = LinearOutSlowInEasing,
+                ),
+            ),
+            exit = fadeOut(
+                androidx.compose.animation.core.tween(
+                    durationMillis = onboardingFadeMs,
+                    easing = LinearOutSlowInEasing,
+                ),
+            ),
         ) {
             OnboardingScreen(
                 signedIn = signedIn,
@@ -6009,9 +6017,6 @@ LibraryScreen(
 
     }
 }
-
-/** UIKit's sheet curve: leaves at once, settles long — a sheet let go of, not pushed. */
-private val OnboardingDismissEasing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
 
 private fun tween(durationMillis: Int) =
     androidx.compose.animation.core.tween<Float>(durationMillis)

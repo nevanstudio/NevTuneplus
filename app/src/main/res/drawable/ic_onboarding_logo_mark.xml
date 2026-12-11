@@ -1,0 +1,33 @@
+<!--
+Copyright (c) 2026 NevanStudio. All rights reserved.
+Project: NevTune+
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="60dp"
+    android:height="60dp"
+    android:viewportWidth="60"
+    android:viewportHeight="60">
+
+    <path
+        android:fillColor="#FF2FAD1F"
+        android:pathData="M21.6,44.4C29.5529,44.4 36,37.9529 36,30C36,22.0471 29.5529,15.6 21.6,15.6C13.6471,15.6 7.2,22.0471 7.2,30C7.2,37.9529 13.6471,44.4 21.6,44.4Z" />
+
+    <path
+        android:fillColor="#FF1E1E22"
+        android:pathData="M17.4,24V36L28.2,30L17.4,24Z"
+        android:strokeWidth="2.4"
+        android:strokeColor="#FF1E1E22"
+        android:strokeLineJoin="round" />
+
+    <path
+        android:pathData="M39.6,21.6C43.6,27.2 43.6,32.8 39.6,38.4"
+        android:strokeWidth="3.6"
+        android:strokeColor="#FF2FAD1F"
+        android:strokeLineCap="round" />
+
+    <path
+        android:pathData="M45.6,15.6C52.8,25.2 52.8,34.8 45.6,44.4"
+        android:strokeWidth="3.6"
+        android:strokeColor="#FF2FAD1F"
+        android:strokeLineCap="round" />
+</vector>
