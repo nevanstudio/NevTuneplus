@@ -7,6 +7,24 @@ import androidx.compose.runtime.mutableStateListOf
 import com.nevanstudio.nevtuneplus.data.model.HomeShelf
 
 /**
+ * Detail sub-screens pushed under [AppRoute.Settings] or [AppRoute.SettingsAdvanced].
+ */
+enum class SettingsSection {
+    AUDIO_QUALITY,
+    PLAYBACK,
+    APPEARANCE,
+    LIBRARY_STORAGE,
+    ABOUT,
+    PERFORMANCE,
+    DIAGNOSTICS,
+    BACKUP,
+    PRIVACY_DATA,
+    LANGUAGE,
+    UPDATES,
+    EXPERIMENTAL,
+}
+
+/**
  * A page pushed over the tabs: Settings and every page under it, and the
  * handful of pages a tab opens that are not a release.
  *
@@ -18,6 +36,8 @@ import com.nevanstudio.nevtuneplus.data.model.HomeShelf
 sealed interface AppRoute {
     data object Profile : AppRoute
     data object Settings : AppRoute
+    data object SettingsAdvanced : AppRoute
+    data class SettingsDetail(val section: SettingsSection) : AppRoute
     data object AccountScrobbling : AppRoute
     data object Sources : AppRoute
     data object ListenTogether : AppRoute
@@ -31,6 +51,22 @@ sealed interface AppRoute {
 
     /** A Library shelf's "Show all" — its own cards laid out again as a grid. */
     data class LibraryShowAll(val shelf: HomeShelf) : AppRoute
+}
+
+/** Whether [this] route belongs to the pushed Settings navigation flow. */
+fun AppRoute.isSettingsFlowRoute(): Boolean = when (this) {
+    AppRoute.Settings,
+    AppRoute.SettingsAdvanced,
+    is AppRoute.SettingsDetail,
+    AppRoute.AccountScrobbling,
+    AppRoute.Sources,
+    AppRoute.ListenTogether,
+    AppRoute.WearOs,
+    AppRoute.Equalizer,
+    AppRoute.Discord,
+    AppRoute.Spotify,
+    -> true
+    else -> false
 }
 
 /**
@@ -125,6 +161,33 @@ class AppNavigator(
     }
 
     /**
+     * Serializes persistable routes for process-death restoration via [rememberSaveable].
+     * Non-serializable shelf routes are omitted safely.
+     */
+    fun exportState(): List<String> = stack.mapNotNull { entry ->
+        val token = entry.route.toSavedToken() ?: return@mapNotNull null
+        "${entry.id}|${entry.detailDepth}|$token"
+    }
+
+    /**
+     * Restores a previously exported stack when [entries] is currently empty (e.g. after process death).
+     */
+    fun restoreStateIfEmpty(saved: List<String>) {
+        if (stack.isNotEmpty() || saved.isEmpty()) return
+        var maxId = nextId
+        saved.forEach { encoded ->
+            val parts = encoded.split('|', limit = 3)
+            if (parts.size != 3) return@forEach
+            val id = parts[0].toLongOrNull() ?: return@forEach
+            val depth = parts[1].toIntOrNull() ?: 0
+            val route = routeFromSavedToken(parts[2]) ?: return@forEach
+            stack += RouteEntry(id = id, route = route, detailDepth = depth)
+            if (id >= maxId) maxId = id + 1
+        }
+        nextId = maxId
+    }
+
+    /**
      * Release pages can go without back being pressed — a playlist deleted
      * while its page is open, say. A route that counted them under it would
      * then hide the next release opened over it, so its count comes down with
@@ -136,6 +199,45 @@ class AppNavigator(
             if (entry.detailDepth > depth) stack[i] = entry.copy(detailDepth = depth)
         }
     }
+}
+
+private fun AppRoute.toSavedToken(): String? = when (this) {
+    AppRoute.Profile -> "Profile"
+    AppRoute.Settings -> "Settings"
+    AppRoute.SettingsAdvanced -> "SettingsAdvanced"
+    is AppRoute.SettingsDetail -> "SettingsDetail:${section.name}"
+    AppRoute.AccountScrobbling -> "AccountScrobbling"
+    AppRoute.Sources -> "Sources"
+    AppRoute.ListenTogether -> "ListenTogether"
+    AppRoute.WearOs -> "WearOs"
+    AppRoute.Equalizer -> "Equalizer"
+    AppRoute.Replay -> "Replay"
+    AppRoute.SmartPlaylists -> "SmartPlaylists"
+    AppRoute.History -> "History"
+    AppRoute.Discord -> "Discord"
+    AppRoute.Spotify -> "Spotify"
+    is AppRoute.LibraryShowAll -> null
+}
+
+private fun routeFromSavedToken(token: String): AppRoute? = when {
+    token == "Profile" -> AppRoute.Profile
+    token == "Settings" -> AppRoute.Settings
+    token == "SettingsAdvanced" -> AppRoute.SettingsAdvanced
+    token.startsWith("SettingsDetail:") -> {
+        val name = token.removePrefix("SettingsDetail:")
+        SettingsSection.entries.firstOrNull { it.name == name }?.let { AppRoute.SettingsDetail(it) }
+    }
+    token == "AccountScrobbling" -> AppRoute.AccountScrobbling
+    token == "Sources" -> AppRoute.Sources
+    token == "ListenTogether" -> AppRoute.ListenTogether
+    token == "WearOs" -> AppRoute.WearOs
+    token == "Equalizer" -> AppRoute.Equalizer
+    token == "Replay" -> AppRoute.Replay
+    token == "SmartPlaylists" -> AppRoute.SmartPlaylists
+    token == "History" -> AppRoute.History
+    token == "Discord" -> AppRoute.Discord
+    token == "Spotify" -> AppRoute.Spotify
+    else -> null
 }
 
 /** What fills the page area: the key the page switcher animates between. */

@@ -55,6 +55,7 @@ AGENTS.md
 
 # Claude Code session files (launch configs, worktrees)
 .claude/
+.cursor/
 
 # Animation reference captures and comparison evidence
 .reanimate/

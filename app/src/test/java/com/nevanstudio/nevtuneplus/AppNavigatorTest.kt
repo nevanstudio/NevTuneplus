@@ -5,6 +5,9 @@ package com.nevanstudio.nevtuneplus
 import com.nevanstudio.nevtuneplus.data.model.HomeShelf
 import com.nevanstudio.nevtuneplus.ui.navigation.AppNavigator
 import com.nevanstudio.nevtuneplus.ui.navigation.AppRoute
+import com.nevanstudio.nevtuneplus.ui.navigation.SettingsSection
+import com.nevanstudio.nevtuneplus.ui.navigation.isSettingsFlowRoute
+import com.nevanstudio.nevtuneplus.ui.screens.settings.SettingsSearchCatalog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -136,5 +139,126 @@ class AppNavigatorTest {
         assertEquals(AppRoute.SmartPlaylists, navigator.visibleRoute())
         assertTrue(navigator.pop())
         assertNull(navigator.visibleRoute())
+    }
+
+    @Test
+    fun scenarioA_audioQualityToSubSettingPreservesEntryIdOnBack() {
+        navigator.push(AppRoute.Settings)
+        navigator.push(AppRoute.SettingsDetail(SettingsSection.AUDIO_QUALITY))
+        val audioQualityEntry = navigator.visibleEntry()!!
+        navigator.push(AppRoute.Sources)
+        assertEquals(AppRoute.Sources, navigator.visibleRoute())
+        assertTrue(navigator.entries.last().id > audioQualityEntry.id)
+
+        assertTrue(navigator.pop())
+        assertEquals(AppRoute.SettingsDetail(SettingsSection.AUDIO_QUALITY), navigator.visibleRoute())
+        assertEquals(audioQualityEntry.id, navigator.visibleEntry()?.id)
+    }
+
+    @Test
+    fun scenarioB_searchEqualizerPushesAndReturnsToSameSettingsEntry() {
+        navigator.push(AppRoute.Settings)
+        val settingsEntry = navigator.visibleEntry()!!
+
+        val results = SettingsSearchCatalog.filter("equalizer")
+        assertTrue(results.any { it.route == AppRoute.Equalizer })
+        navigator.push(results.first { it.route == AppRoute.Equalizer }.route)
+        assertEquals(AppRoute.Equalizer, navigator.visibleRoute())
+
+        assertTrue(navigator.pop())
+        assertEquals(AppRoute.Settings, navigator.visibleRoute())
+        assertEquals(settingsEntry.id, navigator.visibleEntry()?.id)
+    }
+
+    @Test
+    fun scenarioC_settingsAdvancedDiagnosticsUnwindsStepByStep() {
+        navigator.push(AppRoute.Settings)
+        val settingsId = navigator.visibleEntry()!!.id
+        navigator.push(AppRoute.SettingsAdvanced)
+        val advancedId = navigator.visibleEntry()!!.id
+        navigator.push(AppRoute.SettingsDetail(SettingsSection.DIAGNOSTICS))
+        val diagnosticsId = navigator.visibleEntry()!!.id
+
+        assertTrue(advancedId > settingsId)
+        assertTrue(diagnosticsId > advancedId)
+
+        assertTrue(navigator.pop())
+        assertEquals(AppRoute.SettingsAdvanced, navigator.visibleRoute())
+        assertEquals(advancedId, navigator.visibleEntry()?.id)
+
+        assertTrue(navigator.pop())
+        assertEquals(AppRoute.Settings, navigator.visibleRoute())
+        assertEquals(settingsId, navigator.visibleEntry()?.id)
+    }
+
+    @Test
+    fun scenarioDE_exportedStateSurvivesRecreationAndProcessDeathWithIdsIntact() {
+        navigator.push(AppRoute.Settings)
+        navigator.push(AppRoute.SettingsAdvanced)
+        navigator.push(AppRoute.SettingsDetail(SettingsSection.APPEARANCE))
+        val saved = navigator.exportState()
+        val originalEntries = navigator.entries.toList()
+
+        val recreated = AppNavigator(
+            detailDepth = { 0 },
+            popDetail = { false },
+            clearDetails = {},
+        )
+        recreated.restoreStateIfEmpty(saved)
+
+        assertEquals(originalEntries, recreated.entries)
+        assertTrue(recreated.pop())
+        assertEquals(AppRoute.SettingsAdvanced, recreated.visibleRoute())
+        assertTrue(recreated.pop())
+        assertEquals(AppRoute.Settings, recreated.visibleRoute())
+    }
+
+    @Test
+    fun scenarioF_enteringSettingDirectlyFromOutsideReturnsToOriginatorNotSettings() {
+        releases += "album"
+        navigator.push(AppRoute.ListenTogether)
+        assertEquals(AppRoute.ListenTogether, navigator.visibleRoute())
+
+        assertTrue(navigator.pop())
+        assertNull(navigator.visibleRoute())
+        assertEquals(listOf("album"), releases)
+    }
+
+    @Test
+    fun allSearchCatalogDestinationsBelongToSettingsFlow() {
+        assertTrue(SettingsSearchCatalog.allItems.isNotEmpty())
+        assertTrue(SettingsSearchCatalog.allItems.all { it.route.isSettingsFlowRoute() })
+    }
+
+    @Test
+    fun releaseOverSettingsFlowRouteAndBackPreservesUnderlyingRouteEntryId() {
+        navigator.push(AppRoute.Settings)
+        navigator.push(AppRoute.AccountScrobbling)
+        navigator.push(AppRoute.Spotify)
+        val spotifyId = navigator.visibleEntry()!!.id
+
+        releases += "spotify:playlist:123"
+        assertNull(navigator.visibleRoute())
+
+        assertTrue(navigator.pop())
+        assertEquals(AppRoute.Spotify, navigator.visibleRoute())
+        assertEquals(spotifyId, navigator.visibleEntry()?.id)
+    }
+
+    @Test
+    fun advancedDetailChainOverOpenReleaseUnwindsBackToRelease() {
+        releases += "album:xyz"
+        navigator.push(AppRoute.Settings)
+        navigator.push(AppRoute.SettingsAdvanced)
+        navigator.push(AppRoute.SettingsDetail(SettingsSection.EXPERIMENTAL))
+        assertEquals(AppRoute.SettingsDetail(SettingsSection.EXPERIMENTAL), navigator.visibleRoute())
+
+        assertTrue(navigator.pop())
+        assertEquals(AppRoute.SettingsAdvanced, navigator.visibleRoute())
+        assertTrue(navigator.pop())
+        assertEquals(AppRoute.Settings, navigator.visibleRoute())
+        assertTrue(navigator.pop())
+        assertNull(navigator.visibleRoute())
+        assertEquals(listOf("album:xyz"), releases)
     }
 }
