@@ -214,21 +214,6 @@ jobs:
                           print("-" * 60)
           PY
 
-      - name: Upload test & lint diagnostics on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-diagnostics
-          path: |
-            app/build/reports/
-            app/build/test-results/
-            tv/build/reports/
-            tv/build/test-results/
-            shared/build/reports/
-            sharedUi/build/reports/
-          if-no-files-found: warn
-          retention-days: 7
-
       - name: Run production release lint
         continue-on-error: true
         shell: bash
@@ -390,7 +375,9 @@ jobs:
             wearos/build/intermediates/lint_intermediate_text_report/
             wearos/build/test-results/
             shared/build/reports/
+            shared/build/test-results/
             sharedUi/build/reports/
+            sharedUi/build/test-results/
           if-no-files-found: warn
           retention-days: 7
 
