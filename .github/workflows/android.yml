@@ -92,6 +92,10 @@ jobs:
           distribution: temurin
           cache: gradle
 
+      - name: Install Android NDK, CMake, and SDK platform
+        shell: bash
+        run: bash .github/scripts/setup_android_sdk.sh
+
       - name: Configure private build credentials
         shell: bash
         env:

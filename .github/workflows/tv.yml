@@ -19,6 +19,7 @@ on:
       - 'gradle.properties'
       - 'gradle/**'
       - '.github/workflows/tv.yml'
+      - '.github/scripts/setup_android_sdk.sh'
   pull_request:
     paths:
       - 'tv/**'
@@ -31,6 +32,7 @@ on:
       - 'gradle.properties'
       - 'gradle/**'
       - '.github/workflows/tv.yml'
+      - '.github/scripts/setup_android_sdk.sh'
 
 concurrency:
   group: tv-${{ github.workflow }}-${{ github.ref }}
@@ -50,6 +52,10 @@ jobs:
           distribution: 'temurin'
 
       - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Android NDK, CMake, and SDK platform
+        shell: bash
+        run: bash .github/scripts/setup_android_sdk.sh
 
       - name: Write local.properties
         env:

@@ -30,6 +30,10 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Install Android NDK, CMake, and SDK platform
+        shell: bash
+        run: bash .github/scripts/setup_android_sdk.sh
+
       - name: Write local.properties
         env:
           LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
