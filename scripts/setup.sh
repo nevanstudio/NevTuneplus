@@ -26,7 +26,7 @@ if [[ ! -x "$SDKMANAGER" ]]; then
 fi
 if [[ ! -x "$SDKMANAGER" ]]; then SDKMANAGER=""; printf 'sdkmanager unavailable; validating installed SDK packages.\n'; fi
 
-PACKAGES=(platform-tools 'platforms;android-37' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1')
+PACKAGES=(platform-tools 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1')
 MISSING=()
 if [[ -n "$SDKMANAGER" ]]; then
   INSTALLED="$("$SDKMANAGER" --sdk_root="$SDK" --list_installed 2>&1)" || fail 'sdkmanager could not inspect the SDK.'
@@ -35,7 +35,7 @@ else
   for package_path in platform-tools build-tools/36.0.0 ndk/28.2.13676358 cmake/3.22.1; do
     [[ -d "$SDK/$package_path" ]] || MISSING+=("$package_path")
   done
-  compgen -G "$SDK/platforms/android-37*" >/dev/null || MISSING+=('platforms;android-37')
+  compgen -G "$SDK/platforms/android-37*" >/dev/null || MISSING+=('platforms;android-37.0')
 fi
 if ((${#MISSING[@]})); then
   [[ -n "$SDKMANAGER" ]] || fail "Missing SDK packages (${MISSING[*]}). Install Android SDK Command-line Tools (latest) in Android Studio > SDK Manager > SDK Tools, then rerun."

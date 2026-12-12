@@ -31,4 +31,4 @@ set -o pipefail
 "$SDKMANAGER" --sdk_root="$SDK_DIR" --install \
   "ndk;28.2.13676358" \
   "cmake;3.22.1" \
-  "platforms;android-37"
+  "platforms;android-37.0"
