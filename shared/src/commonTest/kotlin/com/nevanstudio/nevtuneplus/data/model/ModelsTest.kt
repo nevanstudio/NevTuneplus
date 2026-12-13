@@ -84,6 +84,19 @@ class ModelsTest {
     }
 
     @Test
+    fun homeShelfComposeKeysAreUniqueForSharedMoreBrowseIdAndDuplicates() {
+        val sharedBrowseId = "MPADUCRWV7T1N1UFFYsiiEAoUbFw"
+        val albums = HomeShelf(title = "Albums", items = emptyList(), moreBrowseId = sharedBrowseId)
+        val singles = HomeShelf(title = "Singles & EPs", items = emptyList(), moreBrowseId = sharedBrowseId)
+        val duplicateAlbums = albums.copy()
+        val untitledA = HomeShelf(title = "", items = emptyList(), moreBrowseId = null)
+        val untitledB = HomeShelf(title = "", items = emptyList(), moreBrowseId = null)
+
+        val keys = listOf(albums, singles, duplicateAlbums, untitledA, untitledB).stableHomeShelfComposeKeys()
+        assertEquals(5, keys.toSet().size)
+    }
+
+    @Test
     fun aReorderedReleaseShelfUnderAnotherTitleIsARepeat() {
         val albums = HomeShelf("Albums & singles", (1..10).map { album("a$it") })
         val reordered = HomeShelf("New albums & singles", (10 downTo 2).map { album("a$it") } + album("b"))

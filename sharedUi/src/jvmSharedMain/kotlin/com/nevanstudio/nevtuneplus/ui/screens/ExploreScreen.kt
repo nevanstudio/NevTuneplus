@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +53,7 @@ import com.nevanstudio.nevtuneplus.data.model.MoodGenre
 import com.nevanstudio.nevtuneplus.data.model.MoodGenreSection
 import com.nevanstudio.nevtuneplus.data.model.ShelfItem
 import com.nevanstudio.nevtuneplus.data.model.UiState
+import com.nevanstudio.nevtuneplus.data.model.stableHomeShelfComposeKeys
 import com.nevanstudio.nevtuneplus.ui.motion.microPressScale
 import com.nevanstudio.nevtuneplus.ui.motion.microRipple
 import com.nevanstudio.nevtuneplus.ui.components.MessageState
@@ -347,6 +349,9 @@ fun MoodGenrePlaylistsScreen(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
+    val shelfKeys = remember(state) {
+        (state as? UiState.Success)?.data?.stableHomeShelfComposeKeys().orEmpty()
+    }
     LazyColumn(
         state = listState,
         contentPadding = contentPadding,
@@ -376,7 +381,7 @@ fun MoodGenrePlaylistsScreen(
                     )
                 }
             } else {
-                items(state.data, key = { it.moreBrowseId ?: "${it.title}:${it.subtitle}" }) { shelf ->
+                itemsIndexed(state.data, key = { index, _ -> shelfKeys[index] }) { _, shelf ->
                     Shelf(shelf = shelf, onItemClick = onItemClick)
                 }
             }

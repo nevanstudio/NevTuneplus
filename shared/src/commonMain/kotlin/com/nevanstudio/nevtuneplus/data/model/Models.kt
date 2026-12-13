@@ -496,6 +496,19 @@ fun List<Song>.stableSongComposeKeys(): List<String> {
     }
 }
 
+/** Stable, duplicate-safe Compose keys for shelves in dynamic feeds and detail pages. */
+fun List<HomeShelf>.stableHomeShelfComposeKeys(): List<String> {
+    val occurrences = HashMap<String, Int>()
+    return map { shelf ->
+        val base = shelf.moreBrowseId?.takeIf(String::isNotBlank)?.let { "$it:${shelf.title}" }
+            ?: "${shelf.title}:${shelf.subtitle}"
+        val identity = "shelf:$base"
+        val occurrence = occurrences.getOrDefault(identity, 0)
+        occurrences[identity] = occurrence + 1
+        "$identity#$occurrence"
+    }
+}
+
 data class HomeShelf(
     val title: String,
     val items: List<ShelfItem>,

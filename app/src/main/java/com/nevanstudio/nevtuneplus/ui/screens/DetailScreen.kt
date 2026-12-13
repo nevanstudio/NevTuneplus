@@ -142,6 +142,7 @@ import com.nevanstudio.nevtuneplus.data.model.HEADER_ART_PX
 import com.nevanstudio.nevtuneplus.data.model.ROW_ART_PX
 import com.nevanstudio.nevtuneplus.data.model.HomeShelf
 import com.nevanstudio.nevtuneplus.data.model.ShelfItem
+import com.nevanstudio.nevtuneplus.data.model.stableHomeShelfComposeKeys
 import com.nevanstudio.nevtuneplus.data.model.stableShelfComposeKeys
 import com.nevanstudio.nevtuneplus.data.settings.SongSort
 import com.nevanstudio.nevtuneplus.data.model.Song
@@ -545,6 +546,7 @@ fun DetailScreen(
                     )
                 }
 
+                val sectionKeys = remember(page.sections) { page.sections.stableHomeShelfComposeKeys() }
                 if (reorder != null) {
                     reorder(palette)
                 } else LazyColumn(
@@ -815,7 +817,9 @@ fun DetailScreen(
             }
 
             // Albums / Singles & EPs carousels (artist pages).
-            items(page.sections, key = { it.moreBrowseId ?: "${it.title}:${it.subtitle}" }) { shelf ->
+            // Multiple artist shelves (e.g. Albums and Singles & EPs) can share the same
+            // `MPAD...` discography `moreBrowseId`, so keys must be disambiguated.
+            itemsIndexed(page.sections, key = { index, _ -> sectionKeys[index] }) { _, shelf ->
                 val canShowAll = shelf.items.size > ARTIST_ROW_MAX_ITEMS
                 val displayItems = remember(shelf.items) {
                     if (canShowAll) shelf.items.take(ARTIST_ROW_MAX_ITEMS) else shelf.items
