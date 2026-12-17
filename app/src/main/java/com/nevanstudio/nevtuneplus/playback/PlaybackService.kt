@@ -158,6 +158,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -1660,6 +1661,30 @@ class PlaybackService : MediaLibraryService() {
                 // then be finished by a different file.
                 NerdStats.recordSource(videoId, "YouTube")
                 StreamChoice.remember(videoId, SourceStream(streamUrl, headers = headers), substituted = false)
+                return@Resolver dataSpec.buildUpon()
+                    .setUri(streamUrl.toUri())
+                    .setHttpRequestHeaders(headers)
+                    .build()
+            }
+            if (AudioCache.heldByYouTube(dataSpec.key ?: AudioCache.cacheKeyOf(dataSpec.uri))) {
+                val streamUrl = try {
+                    runBlocking(about) {
+                        withTimeout(RESOLVE_TIMEOUT_MS) { StreamResolver.resolve(videoId) }
+                    }
+                } catch (e: TimeoutCancellationException) {
+                    throw java.io.IOException("Stream resolution timed out for $videoId", e)
+                }
+                val headers = StreamResolver.mediaHeadersFor(streamUrl)
+                NerdStats.recordSource(videoId, "YouTube")
+                StreamChoice.remember(videoId, SourceStream(streamUrl, headers = headers), substituted = false)
+                if (LIVE_SOURCE_REPLACEMENTS_ENABLED && QualityUpgrade.couldStillUpgrade(videoId, dataSpec.uri)) {
+                    val pending = QualityUpgrade.settledForLess(
+                        mediaId = videoId,
+                        target = SourceResolver.targetIn(dataSpec.uri),
+                        playing = NerdStats.pickedBitrateKbps(videoId)?.let { StreamFormat(kbps = it) },
+                    )
+                    if (!pending) NerdStats.onLosslessRaceEnd(videoId)
+                }
                 return@Resolver dataSpec.buildUpon()
                     .setUri(streamUrl.toUri())
                     .setHttpRequestHeaders(headers)
@@ -3616,10 +3641,18 @@ class PlaybackService : MediaLibraryService() {
         // unplayable track. [retryingMediaId] is the one case that must not
         // reset; everything else still does.
         val becameCurrent = mediaItem?.mediaId
-        if (becameCurrent == null || becameCurrent != retryingMediaId) {
+        val becameEntryId = mediaItem?.queueEntryId
+        if (!PlaybackRecoveryPolicy.isCurrentItem(
+                failedMediaId = retryingMediaId ?: "",
+                failedQueueEntryId = retryingQueueEntryId,
+                currentMediaId = becameCurrent,
+                currentQueueEntryId = becameEntryId,
+            )
+        ) {
             recoveries.clear()
         }
         retryingMediaId = null
+        retryingQueueEntryId = null
 
         // Where the wait starts, for the log in onIsPlayingChanged — unless
         // there was no wait. A crossfaded track has been audible for as long as
@@ -3769,6 +3802,7 @@ class PlaybackService : MediaLibraryService() {
         val mediaId = mediaItem.mediaId
         recoveries.clear()
         retryingMediaId = null
+        retryingQueueEntryId = null
         trackSelectedAt = if (alreadyAudible) null else SystemClock.elapsedRealtime()
         if (alreadyAudible) audibleMediaId = mediaId
         TrackLog.onTrackStarted(mediaId)
@@ -3831,6 +3865,7 @@ class PlaybackService : MediaLibraryService() {
      * transition it describes, the same way [swappingMediaId] is.
      */
     private var retryingMediaId: String? = null
+    private var retryingQueueEntryId: String? = null
 
     /**
      * Media3's retry budget, with one thing added: a load error that cannot
@@ -3938,10 +3973,12 @@ class PlaybackService : MediaLibraryService() {
         val item = player.currentMediaItem ?: return
         if (!item.hasSupportedPlayableKind || item.isPodcastEpisode) return
         val mediaId = item.mediaId
+        val queueEntryId = item.queueEntryId
+        val recoveryKey = PlaybackRecoveryPolicy.recoveryKey(mediaId, queueEntryId)
         val uri = item.localConfiguration?.uri
         val position = player.currentPosition.coerceAtLeast(0L)
-        val attempts = recoveries.getOrDefault(mediaId, 0) + 1
-        recoveries[mediaId] = attempts
+        val attempts = PlaybackRecoveryPolicy.nextAttempt(recoveries.getOrDefault(recoveryKey, 0))
+        recoveries[recoveryKey] = attempts
         TrackLog.w(
             "NevTune+",
             "playback failed for $mediaId at ${position}ms (${error.errorCodeName}), attempt $attempts",
@@ -4012,7 +4049,7 @@ class PlaybackService : MediaLibraryService() {
         // more full walks for an answer already in hand — and in the report they
         // were exactly that, at roughly seventeen youtubei requests each.
         val verdict = permanentReason(error)
-        val givingUp = verdict != null || attempts > MAX_RECOVERIES
+        val givingUp = PlaybackRecoveryPolicy.shouldGiveUp(attempts, verdict, MAX_RECOVERIES)
         // A track that has never made a sound has *failed to start*, whatever
         // the error was, and the queue should move past it once the attempts are
         // spent — see [skipReason]. Read here rather than after the delay below,
@@ -4097,26 +4134,25 @@ class PlaybackService : MediaLibraryService() {
             // the middle of the last one. Releasing the choice without dropping
             // the bytes would trade one stuck track for a corrupt one.
             if (givingUp) {
-                // A track nobody can play must not leave the player parked in
-                // IDLE on it. Nothing else in this service calls prepare() again,
-                // so before this the queue simply stopped: the notification kept
-                // showing the song, the play button kept doing nothing, and from
-                // the outside that is indistinguishable from a hung app — which
-                // is what the report describes and what "it was stuck on my
-                // phone too" means. Moving on is the only honest answer.
                 skipReason(verdict, error, neverStarted, attempts)?.let { reason ->
-                    withContext(Dispatchers.Main) { skipPastUnplayable(mediaId, reason) }
+                    withContext(Dispatchers.Main) { skipPastUnplayable(mediaId, queueEntryId, reason) }
                 }
                 return@launch
             }
             withContext(Dispatchers.Main) {
                 val player = this@PlaybackService.player ?: return@withContext
-                if (player.currentMediaItem?.mediaId != mediaId) return@withContext
+                if (!PlaybackRecoveryPolicy.isCurrentItem(
+                        mediaId,
+                        queueEntryId,
+                        player.currentMediaItem?.mediaId,
+                        player.currentMediaItem?.queueEntryId,
+                    )
+                ) {
+                    return@withContext
+                }
                 TrackLog.d("NevTune+", "retrying $mediaId from ${position}ms")
-                // Claimed before the seek, so the transition it may fire is
-                // recognised as this retry rather than read as a fresh start and
-                // handed a fresh attempt budget.
                 retryingMediaId = mediaId
+                retryingQueueEntryId = queueEntryId
                 player.seekTo(player.currentMediaItemIndex, position)
                 player.prepare()
             }
@@ -4143,6 +4179,8 @@ class PlaybackService : MediaLibraryService() {
         if (!PlaybackFallback.isAlternative(playbackUri.toString(), substituted)) return false
         val fallback = item.toYouTubeFallbackMediaItem() ?: return false
         val mediaId = item.mediaId
+        val queueEntryId = item.queueEntryId
+        val recoveryKey = PlaybackRecoveryPolicy.recoveryKey(mediaId, queueEntryId)
 
         QualityUpgrade.forget(mediaId)
         QualityUpgrade.refuseUpgrades(mediaId)
@@ -4151,7 +4189,7 @@ class PlaybackService : MediaLibraryService() {
             StreamChoice.forget(it)
         }
         NerdStats.clearDeclared(mediaId)
-        recoveries.remove(mediaId)
+        recoveries.remove(recoveryKey)
         TrackLog.w(
             "NevTune+",
             "$mediaId failed on a higher-quality source; falling back to YouTube audio",
@@ -4161,10 +4199,28 @@ class PlaybackService : MediaLibraryService() {
         val networkFault = isNetworkFault(error)
         scope.launch(TrackLog.about(mediaId)) {
             delay(RECOVERY_DELAY_MS)
-            withContext(Dispatchers.IO) { AudioCache.discard(playbackUri, keepComplete = networkFault) }
+            withContext(Dispatchers.IO) {
+                runCatching { AudioCache.discard(playbackUri, keepComplete = networkFault) }
+                    .onFailure { cleanupError ->
+                        TrackLog.w(
+                            "NevTune+",
+                            "could not clear failed alternative cache entry: ${cleanupError.message}",
+                            cleanupError,
+                            about = mediaId,
+                        )
+                    }
+            }
             withContext(Dispatchers.Main) {
                 val live = this@PlaybackService.player ?: return@withContext
-                if (live.currentMediaItem?.mediaId != mediaId) return@withContext
+                if (!PlaybackRecoveryPolicy.isCurrentItem(
+                        mediaId,
+                        queueEntryId,
+                        live.currentMediaItem?.mediaId,
+                        live.currentMediaItem?.queueEntryId,
+                    )
+                ) {
+                    return@withContext
+                }
                 swappingMediaId = mediaId
                 live.replaceMediaItem(live.currentMediaItemIndex, fallback)
                 live.seekTo(live.currentMediaItemIndex, position)
@@ -4207,6 +4263,7 @@ class PlaybackService : MediaLibraryService() {
         val scheme = uri?.scheme
         if (scheme != "file" && scheme != "content") return false
         val mediaId = item.mediaId
+        val recoveryKey = PlaybackRecoveryPolicy.recoveryKey(mediaId, item.queueEntryId)
 
         Downloads.forgetMissing(mediaId)
         val restreamed = item.toSong().copy(localUri = null, localPath = null).toMediaItem()
@@ -4229,7 +4286,7 @@ class PlaybackService : MediaLibraryService() {
         // refilling its own attempt budget, and this is a different source
         // entirely. Letting the transition clear the count is the right answer
         // here — a stream that has never been tried deserves the full budget.
-        recoveries.remove(mediaId)
+        recoveries.remove(recoveryKey)
         player.replaceMediaItem(player.currentMediaItemIndex, restreamed)
         player.seekTo(player.currentMediaItemIndex, position)
         player.prepare()
@@ -4280,6 +4337,8 @@ class PlaybackService : MediaLibraryService() {
         position: Long,
     ): Boolean {
         val mediaId = item.mediaId
+        val queueEntryId = item.queueEntryId
+        val recoveryKey = PlaybackRecoveryPolicy.recoveryKey(mediaId, queueEntryId)
         // Already declared, and still unreadable: this is a real failure and
         // re-preparing the identical item would only spend the budget on it.
         if (item.localConfiguration?.mimeType != null) return false
@@ -4297,7 +4356,7 @@ class PlaybackService : MediaLibraryService() {
         // [restreamMissingLocalFile]: that flag stops a retry against the same
         // stream refilling its own budget, and this is the first attempt this
         // stream has had that could possibly work.
-        recoveries.remove(mediaId)
+        recoveries.remove(recoveryKey)
         val declared = item.buildUpon()
             // MIME selects DashMediaSource/HlsMediaSource; the marker makes
             // Media3 actually rebuild rather than update ProgressiveMediaSource.
@@ -4308,10 +4367,13 @@ class PlaybackService : MediaLibraryService() {
             withContext(Dispatchers.IO) { AudioCache.discard(playbackUri) }
             withContext(Dispatchers.Main) {
                 val live = this@PlaybackService.player ?: return@withContext
-                // The queue can move while the discard runs, and replacing the
-                // current item then would rewrite whatever the listener skipped
-                // to instead.
-                if (live.currentMediaItem?.mediaId != mediaId) return@withContext
+                if (!PlaybackRecoveryPolicy.isCurrentItem(
+                        mediaId,
+                        queueEntryId,
+                        live.currentMediaItem?.mediaId,
+                        live.currentMediaItem?.queueEntryId,
+                    )
+                ) return@withContext
                 live.replaceMediaItem(live.currentMediaItemIndex, declared)
                 live.seekTo(live.currentMediaItemIndex, position)
                 live.prepare()
@@ -4360,42 +4422,33 @@ class PlaybackService : MediaLibraryService() {
         neverStarted: Boolean,
         attempts: Int,
     ): String? {
-        if (verdict != null) return verdict
-        if (!neverStarted) return null
-        if (consecutiveErrorSkips >= MAX_CONSECUTIVE_SKIPS) {
+        val decision = PlaybackRecoveryPolicy.skipDecision(
+            verdict = verdict,
+            neverStarted = neverStarted,
+            consecutiveSkips = consecutiveErrorSkips,
+            maxConsecutiveSkips = MAX_CONSECUTIVE_SKIPS,
+            genericFailureReason = "failed to start after $attempts attempts (${error.errorCodeName})",
+        )
+        if (decision.reachedConsecutiveSkipCap) {
             TrackLog.w(
                 "NevTune+",
                 "$MAX_CONSECUTIVE_SKIPS tracks in a row failed to start; " +
                     "this is the queue or the connection, not the track — stopping here",
             )
-            return null
         }
-        consecutiveErrorSkips++
-        return "failed to start after $attempts attempts (${error.errorCodeName})"
+        consecutiveErrorSkips = decision.nextConsecutiveSkips
+        return decision.reason
     }
 
-    /**
-     * Leave a track the resolver has ruled out and carry on down the queue.
-     *
-     * The item is left in place rather than removed: the listener queued it, and
-     * the reason it cannot be played is usually temporary in a way this service
-     * cannot see the end of — signing in clears an age gate, travelling clears a
-     * region block, and a stream that 403s now resolves again in an hour.
-     * Removing it would quietly rewrite a queue on the strength of a ten-minute
-     * verdict.
-     *
-     * Whether a failure has earned this at all is [skipReason]'s decision, not
-     * this method's; by here the answer is yes.
-     *
-     * With nothing after it there is nowhere to go, and stopping is then the
-     * correct end state rather than a failure to recover: the error stays on the
-     * player, which is what puts a message in front of the listener — see
-     * `rememberPlayerState` in
-     * [PlayerConnection][com.nevanstudio.nevtuneplus.playback.PlayerConnection].
-     */
-    private fun skipPastUnplayable(mediaId: String, reason: String) {
+    private fun skipPastUnplayable(mediaId: String, queueEntryId: String?, reason: String) {
         val exoPlayer = player ?: return
-        if (exoPlayer.currentMediaItem?.mediaId != mediaId) return
+        if (!PlaybackRecoveryPolicy.isCurrentItem(
+                mediaId,
+                queueEntryId,
+                exoPlayer.currentMediaItem?.mediaId,
+                exoPlayer.currentMediaItem?.queueEntryId,
+            )
+        ) return
         if (!exoPlayer.hasNextMediaItem()) {
             TrackLog.w("NevTune+", "$reason — and nothing after it in the queue", about = mediaId)
             return
@@ -5459,86 +5512,91 @@ class PlaybackService : MediaLibraryService() {
     private suspend fun resolveWithModulePriority(
         videoId: String,
         target: TrackMatcher.Target,
-    ): Resolved = supervisorScope {
+    ): Resolved {
         if (StreamChoice.substitutesRefused(videoId)) {
-            return@supervisorScope Resolved.YouTube(StreamResolver.resolve(videoId))
+            return Resolved.YouTube(StreamResolver.resolve(videoId))
         }
 
         NerdStats.onLosslessRaceStart(videoId)
-        // These jobs belong to this one media-source resolution, not the
-        // service lifetime. Media3 cancels a load when the queue advances or
-        // the item is replaced; keep both network legs inside that lifetime
-        // so rapid track changes cannot leave stale catalogue lookups running.
-        val lookup = async(Dispatchers.IO + TrackLog.about(videoId)) {
-            withTimeoutOrNull(SUBSTITUTE_TIMEOUT_MS) {
-                SourceResolver.substituteForYouTube(target)
-            }
+        val lookup = scope.async(Dispatchers.IO + TrackLog.about(videoId)) {
+            withTimeoutOrNull(SUBSTITUTE_TIMEOUT_MS) { SourceResolver.substituteForYouTube(target) }
         }
-        val fallback = async(Dispatchers.IO + TrackLog.about(videoId)) {
+        val fallback = scope.async(Dispatchers.IO + TrackLog.about(videoId)) {
             runCatching { StreamResolver.resolve(videoId) }
         }
 
-        // Do not let a fast cached YouTube URL always beat a source that can
-        // provide the requested quality a fraction of a second later. The
-        // window is bounded; after it expires, late candidates are discarded.
-        val initialSource = withTimeoutOrNull(INITIAL_SUBSTITUTE_GRACE_MS) {
-            runCatching { lookup.await() }.getOrNull()
-        }
-        if (initialSource != null) {
-            fallback.cancel()
-            NerdStats.onLosslessRaceEnd(videoId)
-            TrackLog.d(
-                "NevTune+",
-                "initial source selected before playback: ${initialSource.format.summary}",
-                about = videoId,
-            )
-            return@supervisorScope Resolved.Module(initialSource)
+        val quick: SourceStream? = select {
+            lookup.onAwait { it }
+            // A fallback that finished without a URL has not won anything:
+            // keep waiting on the module lookup when YouTube fails fast.
+            fallback.onAwait { resolved -> if (resolved.isSuccess) null else lookup.await() }
         }
 
-        val youtubeResult = fallback.await()
-        if (youtubeResult.isSuccess) {
-            // If the source completed while YouTube was still resolving, it
-            // is still safe to choose: neither stream has emitted audio yet.
-            val completedSource = if (lookup.isCompleted) {
-                runCatching { lookup.await() }.getOrNull()
-            } else {
-                null
-            }
-            if (completedSource != null) {
-                NerdStats.onLosslessRaceEnd(videoId)
+        if (quick != null && StreamContainer.isManifest(quick.url)) {
+            val url = runCatching { fallback.await().getOrThrow() }.getOrNull()
+            if (url != null) {
                 TrackLog.d(
                     "NevTune+",
-                    "source selected before first audio: ${completedSource.format.summary}",
+                    "'${target.title}' was offered ${quick.format.summary} as a manifest; " +
+                        "starting on YouTube and swapping to it under the music",
                     about = videoId,
                 )
-                return@supervisorScope Resolved.Module(completedSource)
+                val handed = if (LIVE_SOURCE_REPLACEMENTS_ENABLED) {
+                    QualityUpgrade.settledForLess(
+                        mediaId = videoId,
+                        target = target,
+                        inFlight = CompletableDeferred(quick),
+                        playing = NerdStats.pickedBitrateKbps(videoId)?.let { StreamFormat(kbps = it) },
+                    )
+                } else {
+                    false
+                }
+                if (!handed) NerdStats.onLosslessRaceEnd(videoId)
+                return Resolved.YouTube(url)
             }
-            lookup.cancel()
-            NerdStats.onLosslessRaceEnd(videoId)
-            TrackLog.d(
+            TrackLog.w(
                 "NevTune+",
-                "initial source window expired; starting YouTube without a mid-song replacement",
+                "'${target.title}' has only a manifest and YouTube cannot serve it; " +
+                    "letting it fail once to declare its type",
                 about = videoId,
             )
-            return@supervisorScope Resolved.YouTube(youtubeResult.getOrThrow())
-        }
-
-        // YouTube cannot serve this recording. In that case, keep waiting for
-        // the source lookup: a valid module result is the only playable route.
-        val lateSource = runCatching { lookup.await() }.getOrNull()
-        if (lateSource != null) {
             NerdStats.onLosslessRaceEnd(videoId)
-            TrackLog.d(
-                "NevTune+",
-                "YouTube unavailable; selected module source before playback",
-                about = videoId,
-            )
-            return@supervisorScope Resolved.Module(lateSource)
+            return Resolved.Module(quick)
         }
 
-        NerdStats.onLosslessRaceEnd(videoId)
-        throw youtubeResult.exceptionOrNull()
-            ?: java.io.IOException("No playable source found for $videoId")
+        if (quick != null) {
+            fallback.cancel()
+            if (!quick.belowRequest) {
+                NerdStats.onLosslessRaceEnd(videoId)
+                return Resolved.Module(quick)
+            }
+            val settled = if (LIVE_SOURCE_REPLACEMENTS_ENABLED) {
+                QualityUpgrade.settledForLess(
+                    mediaId = videoId,
+                    target = target,
+                    playing = quick.format,
+                    servedBy = quick.sourceConfigId,
+                )
+            } else {
+                false
+            }
+            if (!settled) NerdStats.onLosslessRaceEnd(videoId)
+            return Resolved.Module(quick)
+        }
+
+        val url = fallback.await().getOrThrow()
+        val pending = if (LIVE_SOURCE_REPLACEMENTS_ENABLED) {
+            QualityUpgrade.settledForLess(
+                mediaId = videoId,
+                target = target,
+                inFlight = lookup.takeIf { lookup.isActive },
+                playing = NerdStats.pickedBitrateKbps(videoId)?.let { StreamFormat(kbps = it) },
+            )
+        } else {
+            false
+        }
+        if (!pending) NerdStats.onLosslessRaceEnd(videoId)
+        return Resolved.YouTube(url)
     }
 
     /**

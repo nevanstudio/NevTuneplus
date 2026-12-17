@@ -51,6 +51,15 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** Moves a legacy cache only when the destination is absent; never deletes the source on failure. */
+internal fun moveLegacyAudioCache(legacy: File, destination: File): Boolean {
+    if (!legacy.isDirectory || destination.exists()) return false
+    val parent = destination.parentFile ?: return false
+    if (!parent.exists() && !parent.mkdirs()) return false
+    return legacy.renameTo(destination)
+}
 
 /**
  * On-disk cache of the audio itself, and the read-ahead that fills it.
@@ -201,6 +210,11 @@ object AudioCache {
 
     private lateinit var cache: SimpleCache
 
+    /** Published after the disk index and one-time migrations are ready. */
+    @Volatile
+    private var cacheReady = false
+    private val cacheInitStarted = AtomicBoolean(false)
+
     private lateinit var appContext: Context
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -224,11 +238,12 @@ object AudioCache {
      * dropping the spans that named them.
      */
     fun init(context: Context) {
+        if (cacheReady) return
         appContext = context.applicationContext
         evictor.maxBytes = AppSettings.audioCacheLimitBytes.value
         val dir = File(context.noBackupFilesDir, CACHE_DIR_NAME)
         val databaseProvider = StandaloneDatabaseProvider(context)
-        migrateFromCacheDir(File(context.cacheDir, LEGACY_CACHE_DIR_NAME), dir, databaseProvider)
+        migrateFromCacheDir(File(context.cacheDir, LEGACY_CACHE_DIR_NAME), dir)
         cache = try {
             SimpleCache(dir, evictor, databaseProvider)
         } catch (e: Throwable) {
@@ -264,6 +279,7 @@ object AudioCache {
         }
         // Nothing is playing yet, so nothing an addon served is worth keeping —
         // see [dropForeignEntries].
+        cacheReady = true
         dropForeignEntries(keep = emptySet())
         // A SimpleCache can only be opened once per process, so the ceiling
         // moves by mutating this evictor rather than reopening the cache —
@@ -276,29 +292,38 @@ object AudioCache {
         }
     }
 
-    /**
-     * Moves a cache left in `cacheDir` by an older build to [dir], keeping
-     * every track in it. A rename within app storage, so instant and free; the
-     * index survives with it, because [SimpleCache] keys its database tables on
-     * the uid file inside the directory. Should the rename fail, the old copy
-     * is deleted rather than left for the system to find.
-     */
-    private fun migrateFromCacheDir(legacy: File, dir: File, databaseProvider: StandaloneDatabaseProvider) {
-        if (!legacy.isDirectory) return
-        if (!dir.exists()) {
-            dir.parentFile?.mkdirs()
-            if (legacy.renameTo(dir)) {
-                TrackLog.d(TAG, "moved the song cache out of the system-clearable cache directory")
-                return
-            }
+    /** Starts disk-index work only after the first frame or when playback needs it. */
+    fun initAsync(context: Context) {
+        if (cacheReady || !cacheInitStarted.compareAndSet(false, true)) return
+        kotlin.concurrent.thread(name = "audio-cache-init", priority = Thread.MIN_PRIORITY) {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            runCatching { init(context.applicationContext) }
+                .onFailure { failure ->
+                    if (!cacheReady) {
+                        if (::cache.isInitialized) runCatching { cache.release() }
+                        cacheInitStarted.set(false)
+                    }
+                    TrackLog.w(TAG, "Audio cache initialization failed", failure)
+                }
         }
-        runCatching { SimpleCache.delete(legacy, databaseProvider) }
-            .onFailure { legacy.deleteRecursively() }
+    }
+
+    private fun migrateFromCacheDir(legacy: File, dir: File) {
+        if (!legacy.isDirectory) return
+        if (moveLegacyAudioCache(legacy, dir)) {
+            TrackLog.d(TAG, "moved the song cache out of the system-clearable cache directory")
+        } else {
+            TrackLog.w(TAG, "legacy song cache was preserved because migration could not complete")
+        }
     }
 
     /** Drops everything on disk. The listener asked; no grace period. */
     fun clear(onComplete: () -> Unit = {}) {
         cancel()
+        if (!cacheReady) {
+            onComplete()
+            return
+        }
         // The bookkeeping describes bytes that are about to stop existing: a
         // one-round-per-track claim over an entry that just got deleted starts
         // nothing on the next switch until the wait's settle pass evicts it,
@@ -609,6 +634,29 @@ object AudioCache {
      * while the track plays from JioSaavn or an addon, and not for read-ahead
      * of a track the queue never reached.
      */
+    /** Who filled the cache entry [uri] reads from, or null if nothing is cached for it. */
+    fun originOf(uri: Uri): Origin? {
+        if (!cacheReady || uri.scheme != "nevtuneplus") return null
+        val key = keyFactory.buildCacheKey(DataSpec(uri))
+        return runCatching { cache.getContentMetadata(key).get(META_ORIGIN, null as String?) }
+            .getOrNull()
+            ?.let { name -> Origin.values().firstOrNull { it.name == name } }
+    }
+
+    /**
+     * Whether [key] already holds bytes of YouTube's own stream.
+     *
+     * Such an entry may only be finished by YouTube to avoid mixing a different
+     * source's bytes into a half-filled WebM.
+     */
+    fun heldByYouTube(key: String?): Boolean {
+        if (key == null || !cacheReady) return false
+        return runCatching {
+            cache.getCachedSpans(key).isNotEmpty() &&
+                cache.getContentMetadata(key).get(META_ORIGIN, null as String?) == Origin.YOUTUBE.name
+        }.getOrDefault(false)
+    }
+
     enum class Origin { YOUTUBE, JIOSAAVN, OTHER }
 
     /** One track in the Cached songs folder. */

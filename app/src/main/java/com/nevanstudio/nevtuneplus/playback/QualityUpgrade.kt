@@ -359,7 +359,7 @@ object QualityUpgrade {
         // entry here at all: [pending] keeps [couldStillUpgrade] off it for
         // exactly as long as the question is genuinely open, and marking it
         // answered before it has been asked is what made a skip permanent.
-        if (NerdStats.isLosslessMime(playingMime)) {
+        if (NerdStats.isLosslessMime(playingMime) || NerdStats.isDolbyAtmosMime(playingMime)) {
             asked += mediaId
             // The codec is named because this line is a dead end — the track is
             // in [asked] by now and will never be offered an upgrade again — and
@@ -465,9 +465,20 @@ object QualityUpgrade {
             // which played for five seconds of silence and was then put back.
             waiting.inFlight?.let { lookup ->
                 val late = runCatching { lookup.await() }.getOrNull()
-                if (late != null &&
-                    SourceResolver.worthSwapping(late.format, waiting.playing) &&
-                    SourceResolver.sameRecordingAs(late.durationSec, effectiveDurationSec)
+                val slack = SourceResolver.upgradeSlackSec()
+                val sameLength = late != null &&
+                    SourceResolver.sameRecordingAs(late.durationSec, effectiveDurationSec, slack)
+                if (late != null && !sameLength) {
+                    TrackLog.d(
+                        TAG,
+                        "'${waiting.target.title}': the live lookup's ${late.format.summary} runs " +
+                            "${late.durationSec ?: "?"}s against ${effectiveDurationSec ?: "?"}s playing, " +
+                            "outside the ±${slack}s tolerance; searching again",
+                        about = mediaId,
+                    )
+                }
+                if (late != null && sameLength &&
+                    SourceResolver.worthSwapping(late.format, waiting.playing)
                 ) {
                     found = late
                     if (needsLosslessFollowUp(late.format)) {
@@ -606,9 +617,14 @@ object QualityUpgrade {
      *    kept there deliberately: revert stays on offer as the escape hatch for
      *    a substitution nothing announced, which is the case it was written for.
      */
-    fun isKnownToBePlayingYouTubesOwn(mediaId: String, rendition: String?): Boolean {
+    fun isKnownToBePlayingYouTubesOwn(
+        mediaId: String,
+        rendition: String?,
+        cachedOrigin: AudioCache.Origin? = null,
+    ): Boolean {
         if (rendition != null) return false
-        return StreamChoice.of(mediaId) != null && !StreamChoice.isSubstitute(mediaId)
+        if (StreamChoice.of(mediaId) != null) return !StreamChoice.isSubstitute(mediaId)
+        return cachedOrigin == AudioCache.Origin.YOUTUBE
     }
 
     /**
@@ -724,6 +740,22 @@ object QualityUpgrade {
         (pending.keys + followUps.keys + forced.keys + shelved.keys + auditioning).forEach(::forget)
         asked.clear()
         refused.clear()
+    }
+
+    /**
+     * The quality ceiling just dropped — Settings, a move onto mobile data, or
+     * the watch taking the music. Everything here that was found, or is still
+     * being looked for, under the old one stops counting.
+     */
+    fun onCeilingLowered(keep: Set<String>, permitted: (SourceStream) -> Boolean) {
+        pending.replaceAll { _, waiting ->
+            waiting.inFlight?.cancel()
+            waiting.copy(inFlight = null)
+        }
+        followUps.values.forEach { it.inFlight?.cancel() }
+        followUps.clear()
+        shelved.entries.removeIf { !permitted(it.value) }
+        forced.entries.removeIf { (mediaId, stream) -> mediaId !in keep && !permitted(stream) }
     }
 
     // ── Handing the stream to the player ────────────────────────────────────
