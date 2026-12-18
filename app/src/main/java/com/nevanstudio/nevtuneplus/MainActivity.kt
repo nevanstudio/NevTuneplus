@@ -5824,6 +5824,13 @@ LibraryScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2,
                                 )
+                            } else if (mode == WebSessionMode.SIGN_IN) {
+                                Text(
+                                    text = stringResource(R.string.sign_in_passwordless_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                )
                             }
                         }
                         if (pageReady) {
