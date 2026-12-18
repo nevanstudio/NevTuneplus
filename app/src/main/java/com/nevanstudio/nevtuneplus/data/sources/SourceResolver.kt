@@ -12,6 +12,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -42,6 +43,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 object SourceResolver {
 
     private const val TAG = "NevTunePlus"
+    private const val ARRIVAL_TIE_WINDOW_MS = 25L
 
     /**
      * What to ask a source for, right now.
@@ -895,6 +897,23 @@ object SourceResolver {
                     val wins = held == null || isBetter(stream.format, held.second.format) ||
                         (!isBetter(held.second.format, stream.format) && rank.getValue(source) < rank.getValue(held.first))
                     if (wins) best = source to stream
+                }
+                if (best != null && !waitForAll) {
+                    // Sources launched together can complete within a few event-loop
+                    // turns of each other. Give those answers a short, bounded chance
+                    // to join the result before a first answer cancels the race.
+                    delay(ARRIVAL_TIE_WINDOW_MS)
+                    val simultaneous = running.filter { it.isCompleted }
+                    running -= simultaneous.toSet()
+                    for (done in simultaneous) {
+                        val (source, stream) = done.await()
+                        if (stream == null) continue
+                        if (!accept(source, stream)) continue
+                        val held = best
+                        val wins = held == null || isBetter(stream.format, held.second.format) ||
+                            (!isBetter(held.second.format, stream.format) && rank.getValue(source) < rank.getValue(held.first))
+                        if (wins) best = source to stream
+                    }
                 }
                 // Playback needs the first usable answer so sound can start.
                 // An upgrade is different: it runs while audio is already
