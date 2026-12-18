@@ -198,9 +198,11 @@ object MediaTagger {
         extension: String,
         lyrics: LyricsTag.Embeddable? = null,
         artwork: Artwork? = null,
+        genre: String? = null,
+        releaseDate: String? = null,
     ) {
         if (!carriesTags(extension)) return
-        taggingLock.withLock { embedNow(context, uri, track, extension, lyrics, artwork) }
+        taggingLock.withLock { embedNow(context, uri, track, extension, lyrics, artwork, genre, releaseDate) }
     }
 
     private fun embedNow(
@@ -210,16 +212,19 @@ object MediaTagger {
         extension: String,
         lyrics: LyricsTag.Embeddable?,
         artwork: Artwork?,
+        genre: String?,
+        releaseDate: String?,
     ) {
-        // The portable field and this app's own. Split here rather than inside
-        // each tagger so all three agree on which string goes where.
         val plain = lyrics?.plain
         val words = lyrics?.enhanced
+        // Never leave album blank on disk: Android's MediaScanner otherwise
+        // falls back to the parent folder name ("NevTune+") as the album.
+        val album = track.albumName?.takeIf { it.isNotBlank() } ?: track.title.takeIf { it.isNotBlank() }
 
         // FLAC is the format worth not doing in memory, and the only one that
         // can be done any other way — see [tagFlacStreaming].
         if (extension == "flac" &&
-            tagFlacStreaming(context, uri, track, plain, words, artwork)
+            tagFlacStreaming(context, uri, track, album, plain, words, artwork, genre, releaseDate)
         ) {
             return
         }
@@ -234,31 +239,37 @@ object MediaTagger {
                     Mp4Sidx.ensure(original),
                     track.title,
                     track.artist,
-                    track.albumName,
+                    album,
                     plain,
                     artwork?.bytes,
                     coverIsPng = false,
                     wordLyrics = words,
+                    genre = genre,
+                    releaseDate = releaseDate,
                 )
                 "flac" -> FlacTagger.tag(
                     original,
                     track.title,
                     track.artist,
-                    track.albumName,
+                    album,
                     plain,
                     artwork?.bytes,
                     artwork?.mime ?: "image/jpeg",
                     wordLyrics = words,
+                    genre = genre,
+                    releaseDate = releaseDate,
                 )
                 else -> WebmTagger.tag(
                     original,
                     track.title,
                     track.artist,
-                    track.albumName,
+                    album,
                     plain,
                     artwork?.bytes,
                     artwork?.mime ?: "image/jpeg",
                     wordLyrics = words,
+                    genre = genre,
+                    releaseDate = releaseDate,
                 )
             }
         }.onFailure {
@@ -309,9 +320,12 @@ object MediaTagger {
         context: Context,
         uri: Uri,
         track: Song,
+        album: String?,
         lyrics: String?,
         wordLyrics: String?,
         artwork: Artwork?,
+        genre: String?,
+        releaseDate: String?,
     ): Boolean {
         val head = readPrefix(context, uri, FLAC_HEAD_BYTES) ?: return false
         // Short of the cap means the read hit the end of the file, so this *is*
@@ -322,11 +336,13 @@ object MediaTagger {
             head,
             track.title,
             track.artist,
-            track.albumName,
+            album,
             lyrics,
             artwork?.bytes,
             artwork?.mime ?: "image/jpeg",
             wordLyrics = wordLyrics,
+            genre = genre,
+            releaseDate = releaseDate,
         ) ?: return wholeFile
 
         val temp = File(context.cacheDir, "tagging-${track.videoId.hashCode()}-${System.nanoTime()}.flac")

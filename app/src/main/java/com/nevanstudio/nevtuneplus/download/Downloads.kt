@@ -1329,6 +1329,7 @@ object Downloads {
         var pending: DownloadStore.Pending? = null
         var lyrics: Deferred<LyricsTag.Embeddable?>? = null
         var artwork: Deferred<MediaTagger.Artwork?>? = null
+        var metadata: Deferred<TrackMetadataEnricher.EnrichedMetadata>? = null
         try {
             coroutineScope {
                 // Started before the transfer rather than after it, so four lyric
@@ -1349,6 +1350,7 @@ object Downloads {
                 if (route.taggable && (route.offlineHls != null || MediaTagger.carriesTags(route.extension))) {
                     lyrics = async { LyricsTag.forTrack(track) }
                     artwork = async { MediaTagger.artworkFor(context, track) }
+                    metadata = async { TrackMetadataEnricher.enrich(track) }
                 }
 
                 val alreadyThere = DownloadStore.existing(context, name)
@@ -1409,14 +1411,29 @@ object Downloads {
                 }
                 val words = lyrics?.await()
                 val cover = artwork?.await()
+                val enriched = metadata?.await()
+                val taggedTrack = if (track.albumName.isNullOrBlank() && !enriched?.album.isNullOrBlank()) {
+                    track.copy(albumName = enriched.album)
+                } else {
+                    track
+                }
                 // Publish only after metadata is part of the file. This keeps
                 // concurrent album workers from exposing untagged tracks.
-                MediaTagger.embed(context, destination.tagUri, track, route.extension, words, cover)
-                val artworkUri = MediaTagger.persistArtwork(context, track.thumbnailUrl, cover)
+                MediaTagger.embed(
+                    context = context,
+                    uri = destination.tagUri,
+                    track = taggedTrack,
+                    extension = route.extension,
+                    lyrics = words,
+                    artwork = cover,
+                    genre = enriched?.genre,
+                    releaseDate = enriched?.releaseDate,
+                )
+                val artworkUri = MediaTagger.persistArtwork(context, taggedTrack.thumbnailUrl, cover)
                 val savedUri = destination.commit()
                 pending = null
                 val recorded = completeIfCurrent(id, claimToken) {
-                    remember(song, track, savedUri, route.downloadFormat, artworkUri)
+                    remember(song, taggedTrack, savedUri, route.downloadFormat, artworkUri)
                 }
                 if (!recorded) DownloadStore.delete(context, savedUri)
                 synchronized(storageBudgetLock) {
@@ -1435,6 +1452,7 @@ object Downloads {
             // a lyrics search per already-downloaded track.
             lyrics?.cancel()
             artwork?.cancel()
+            metadata?.cancel()
             releaseStorageReservation(claimToken)
         }
     }
