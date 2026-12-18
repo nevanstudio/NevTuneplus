@@ -509,8 +509,18 @@ jobs:
           if existing="$(gh release view "$TAG" --json isDraft,assets 2>/dev/null)"; then
             is_draft="$(jq -r '.isDraft' <<< "$existing")"
             asset_count="$(jq '.assets | length' <<< "$existing")"
-            if [ "$is_draft" != "true" ] || [ "$asset_count" -ne 0 ]; then
-              echo "::error::Release $TAG already exists and is published or contains assets. Refusing to overwrite it."
+            if [ "$is_draft" != "true" ]; then
+              tag_commit="$(git rev-parse "${TAG}^{commit}")"
+              source_commit="$(git rev-parse HEAD)"
+              if [ "$tag_commit" = "$source_commit" ]; then
+                echo "Release $TAG already exists for this exact commit; treating this rerun as successful without changing it."
+                exit 0
+              fi
+              echo "::error::Release $TAG is already published at $tag_commit, but this run is building $source_commit. Published releases are left unchanged; rerun with a new, unique tag."
+              exit 1
+            fi
+            if [ "$asset_count" -ne 0 ]; then
+              echo "::error::Draft release $TAG already contains assets. Refusing to overwrite it."
               exit 1
             fi
             echo "Reusing the existing empty draft release for $TAG."
