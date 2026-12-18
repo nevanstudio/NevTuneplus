@@ -75,6 +75,7 @@ class LocaleStringsTest(private val tag: String) {
             "spotify_import_language_preference",
             "spotify_import_language_hint",
             "spotify_track_unmatched",
+            "sign_in_passwordless_hint",
         )
 
         private val baseKeys: Set<String> by lazy {

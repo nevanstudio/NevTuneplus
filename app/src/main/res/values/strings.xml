@@ -350,10 +350,10 @@ Project: NevTune+
     <string name="hide_song_status_subtitle">Hides the “Playing from” or “Played by” text in the main player</string>
     <string name="off">Off</string>
     <string name="low">Low</string>
-    <string name="medium">Medium</string>
+    <string name="medium">Normal</string>
     <string name="high">High</string>
     <string name="standard">Standard</string>
-    <string name="lossless">Lossless</string>
+    <string name="lossless">Very High</string>
     <string name="system">System</string>
     <string name="light">Light</string>
     <string name="dark">Dark</string>

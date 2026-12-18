@@ -523,11 +523,115 @@ object Innertube {
 
     // ---- Public API ---------------------------------------------------------
 
-    suspend fun browse(browseId: String, params: String? = null): JsonObject =
-        postMusic("browse") {
-            put("browseId", browseId)
-            params?.let { put("params", it) }
+    /**
+     * Disk cache directory for browse responses; populated at startup.
+     * Reuses album/artist/explore responses while fresh and serves stale copies offline.
+     */
+    @Volatile
+    var browseCacheDir: java.io.File? = null
+
+    private const val BROWSE_CACHE_MAX_BYTES = 30L * 1024 * 1024
+    private const val BROWSE_STALE_LIMIT_MS = 30L * 24 * 60 * 60 * 1000
+    private var browseWrites = 0
+
+    private fun browseFreshMs(browseId: String): Long = when {
+        browseId.startsWith("MPRE") || browseId.startsWith("MPAD") -> 6L * 60 * 60 * 1000
+        browseId.startsWith("UC") || browseId.startsWith("MPLA") -> 30L * 60 * 1000
+        browseId == "FEmusic_moods_and_genres" -> 24L * 60 * 60 * 1000
+        browseId == "FEmusic_explore" -> 6L * 60 * 60 * 1000
+        browseId == "FEmusic_new_releases" -> 6L * 60 * 60 * 1000
+        browseId == "FEmusic_charts" -> 6L * 60 * 60 * 1000
+        else -> 0L
+    }
+
+    fun clearBrowseCache() {
+        browseCacheDir?.listFiles()?.forEach { runCatching { it.delete() } }
+    }
+
+    fun browseCacheSizeBytes(): Long =
+        browseCacheDir?.listFiles()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
+
+    private fun isWriteEndpoint(endpoint: String): Boolean =
+        endpoint.startsWith("like/") ||
+            endpoint.startsWith("subscription/") ||
+            endpoint.startsWith("playlist/") ||
+            endpoint == "browse/edit_playlist" ||
+            endpoint == "feedback"
+
+    private fun browseCacheFile(browseId: String, params: String?): java.io.File? {
+        val dir = browseCacheDir ?: return null
+        val raw = listOf(
+            cookie.orEmpty(),
+            channelOverride?.pageId.orEmpty(),
+            channelOverride?.dataSyncId.orEmpty(),
+            currentLocaleTag,
+            browseId,
+            params.orEmpty(),
+        ).joinToString("\u0000")
+        val hex = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        return java.io.File(dir, "$hex.json")
+    }
+
+    private fun readBrowseCache(file: java.io.File?, maxAgeMs: Long): JsonObject? {
+        if (file == null || !file.isFile) return null
+        if (System.currentTimeMillis() - file.lastModified() > maxAgeMs) return null
+        return runCatching { Json.parseToJsonElement(file.readText()).jsonObject }.getOrNull()
+    }
+
+    private fun writeBrowseCache(file: java.io.File?, body: JsonObject) {
+        if (file == null) return
+        runCatching {
+            file.parentFile?.mkdirs()
+            val tmp = java.io.File(file.path + ".tmp")
+            tmp.writeText(body.toString())
+            if (!tmp.renameTo(file)) {
+                file.delete()
+                tmp.renameTo(file)
+            }
+            if (browseWrites++ % 20 == 0) pruneBrowseCache(file.parentFile)
         }
+    }
+
+    private fun pruneBrowseCache(dir: java.io.File?) {
+        val files = dir?.listFiles()?.filter { it.isFile } ?: return
+        var total = files.sumOf { it.length() }
+        if (total <= BROWSE_CACHE_MAX_BYTES) return
+        for (f in files.sortedBy { it.lastModified() }) {
+            if (total <= BROWSE_CACHE_MAX_BYTES * 3 / 4) break
+            total -= f.length()
+            f.delete()
+        }
+    }
+
+    suspend fun browse(browseId: String, params: String? = null): JsonObject {
+        val file = browseCacheFile(browseId, params)
+        val fresh = browseFreshMs(browseId)
+        if (fresh > 0L) readBrowseCache(file, fresh)?.let { return it }
+        return try {
+            postMusic("browse") {
+                put("browseId", browseId)
+                params?.let { put("params", it) }
+            }.also { writeBrowseCache(file, it) }
+        } catch (e: IOException) {
+            readBrowseCache(file, BROWSE_STALE_LIMIT_MS)?.also {
+                Log.d(TAG, "browse $browseId offline, serving cached copy")
+            } ?: throw e
+        }
+    }
+
+    suspend fun browseCharts(country: String): JsonObject {
+        val file = browseCacheFile("FEmusic_charts", "country=$country")
+        readBrowseCache(file, browseFreshMs("FEmusic_charts"))?.let { return it }
+        return try {
+            postMusic("browse") {
+                put("browseId", "FEmusic_charts")
+                putJsonObject("formData") { putJsonArray("selectedValues") { add(country) } }
+            }.also { writeBrowseCache(file, it) }
+        } catch (e: IOException) {
+            readBrowseCache(file, BROWSE_STALE_LIMIT_MS) ?: throw e
+        }
+    }
 
     /**
      * The next page of a paged browse response — playlists and library feeds
@@ -1108,6 +1212,7 @@ object Innertube {
         query: Map<String, String> = emptyMap(),
         bodyExtras: JsonObjectBuilder.() -> Unit,
     ): JsonObject {
+        if (isWriteEndpoint(endpoint)) clearBrowseCache()
         // This is the common authenticated request path: Home, Library,
         // likes, playlists, account menus and all their continuations pass
         // through it. Waiting here makes restoration process-wide rather than

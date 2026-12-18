@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +63,11 @@ fun TvExploreScreen(
     modifier: Modifier = Modifier,
 ) {
     val selected by viewModel.selectedMoodGenre.collectAsState()
+    LaunchedEffect(Unit) {
+        if (viewModel.explore.value !is UiState.Success) {
+            viewModel.loadExplore()
+        }
+    }
     val mood = selected
     if (mood == null) {
         val explore by viewModel.explore.collectAsState()

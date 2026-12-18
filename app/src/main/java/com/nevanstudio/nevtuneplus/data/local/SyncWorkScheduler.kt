@@ -22,8 +22,12 @@ object SyncWorkScheduler {
     private const val UNIQUE_WORK = "nevtuneplus-youtube-library-sync"
 
     fun enqueue(context: Context) {
+        val unmeteredOnly = com.nevanstudio.nevtuneplus.data.settings.AppSettings.dataSaverActive ||
+            com.nevanstudio.nevtuneplus.data.settings.AppSettings.backgroundDataRestricted.value ||
+            com.nevanstudio.nevtuneplus.data.settings.AppSettings.wifiOnlyDownloads.value
+        val networkType = if (unmeteredOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
         val request = OneTimeWorkRequestBuilder<YouTubeSyncWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(networkType).build())
             .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
         WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(

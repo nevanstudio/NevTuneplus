@@ -53,6 +53,7 @@ import com.nevanstudio.nevtuneplus.download.Downloads
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.io.File
 import kotlin.concurrent.thread
 
 internal const val IMAGE_MEMORY_CACHE_HEAP_FRACTION = 0.25
@@ -145,6 +146,21 @@ open class NevTunePlusApplication : Application(), SingletonImageLoader.Factory 
             }
         }
         AppSettings.init(this, authStore)
+        Innertube.browseCacheDir = File(cacheDir, "innertube_browse")
+        androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(
+            object : androidx.lifecycle.DefaultLifecycleObserver {
+                override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {
+                    AppSettings.setAppInBackground(false)
+                }
+
+                override fun onStop(owner: androidx.lifecycle.LifecycleOwner) {
+                    AppSettings.setAppInBackground(true)
+                    if (!AppSettings.shouldPreloadAudio) {
+                        AudioCache.cancel()
+                    }
+                }
+            },
+        )
         CoroutineScope(Dispatchers.IO).launch {
             runCatching { com.nevanstudio.nevtuneplus.data.local.LocalFirstRepository.initialize(this@NevTunePlusApplication) }
                 .onFailure { android.util.Log.e("NevTunePlus", "Local Room database initialization failed", it) }
@@ -220,14 +236,15 @@ open class NevTunePlusApplication : Application(), SingletonImageLoader.Factory 
     protected val coilHttpClient: OkHttpClient by lazy {
         Http.client.newBuilder()
             .addInterceptor { chain ->
-                chain.proceed(
-                    chain.request().newBuilder()
-                        .header(
-                            "User-Agent",
-                            "NevTune+/${BuildConfig.VERSION_NAME} (Android; +https://github.com/nevanstudio/NevTuneplus)",
-                        )
-                        .build(),
-                )
+                val builder = chain.request().newBuilder()
+                    .header(
+                        "User-Agent",
+                        "NevTune+/${BuildConfig.VERSION_NAME} (Android; +https://github.com/nevanstudio/NevTuneplus)",
+                    )
+                if (com.nevanstudio.nevtuneplus.data.model.ArtworkRequestPolicy.blockNetwork) {
+                    builder.cacheControl(okhttp3.CacheControl.FORCE_CACHE)
+                }
+                chain.proceed(builder.build())
             }
             .build()
     }

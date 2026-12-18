@@ -227,6 +227,11 @@ internal fun SettingsDetailRouteScreen(
     val wifiQuality by AppSettings.audioQualityWifi.collectAsStateWithLifecycle()
     val cellularQuality by AppSettings.audioQualityCellular.collectAsStateWithLifecycle()
     val metered by AppSettings.meteredConnection.collectAsStateWithLifecycle()
+    val dataSaverEnabled by AppSettings.dataSaverEnabled.collectAsStateWithLifecycle()
+    val wifiOnlyHighQuality by AppSettings.wifiOnlyHighQuality.collectAsStateWithLifecycle()
+    val preloadAudioEnabled by AppSettings.preloadAudioEnabled.collectAsStateWithLifecycle()
+    val autoLoadArtworkOnMobileData by AppSettings.autoLoadArtworkOnMobileData.collectAsStateWithLifecycle()
+    val backgroundDataRestricted by AppSettings.backgroundDataRestricted.collectAsStateWithLifecycle()
     val crossfade by AppSettings.crossfadeSeconds.collectAsStateWithLifecycle()
     val smartFade by AppSettings.smartFadeEnabled.collectAsStateWithLifecycle()
     val automixPerformance by AppSettings.automixPerformanceMode.collectAsStateWithLifecycle()
@@ -388,7 +393,7 @@ internal fun SettingsDetailRouteScreen(
     }
 
     val screenTitle = when (section) {
-        SettingsSection.AUDIO_QUALITY -> stringResource(R.string.audio_quality)
+        SettingsSection.AUDIO_QUALITY -> "Data Usage & Streaming Quality"
         SettingsSection.PLAYBACK -> stringResource(R.string.playback)
         SettingsSection.APPEARANCE -> stringResource(R.string.appearance)
         SettingsSection.LIBRARY_STORAGE -> "Library & storage"
@@ -435,7 +440,110 @@ internal fun SettingsDetailRouteScreen(
 
             when (section) {
                 SettingsSection.AUDIO_QUALITY -> {
-                    SettingsGroup(header = stringResource(R.string.audio_quality), topSpacing = 12.dp) {
+                    val audioCacheBytes = remember(settingsEntryId, confirmClearSongCache) {
+                        AudioCache.cacheSizeBytes()
+                    }
+                    val imageCacheBytes = remember(settingsEntryId) {
+                        runCatching {
+                            SingletonImageLoader.get(context).diskCache?.size ?: 0L
+                        }.getOrDefault(0L)
+                    }
+                    val browseCacheBytes = remember(settingsEntryId) {
+                        com.nevanstudio.nevtuneplus.data.innertube.Innertube.browseCacheSizeBytes()
+                    }
+                    val totalCacheBytes = audioCacheBytes + imageCacheBytes + browseCacheBytes
+
+                    SettingsGroup(header = "Data Saver & Network Controls", topSpacing = 12.dp) {
+                        SettingsRow(
+                            icon = Icons.Rounded.Shield,
+                            title = "Data Saver Mode",
+                            subtitle = if (dataSaverEnabled) {
+                                "Active · Caps streaming to Low (~29 MB/hr), caps artwork at 256px, and pauses preloading"
+                            } else {
+                                "Reduces mobile data by capping stream bitrate, artwork resolution, and preloading"
+                            },
+                            badge = if (dataSaverEnabled) "ON" else null,
+                            trailing = {
+                                Switch(
+                                    checked = dataSaverEnabled,
+                                    onCheckedChange = AppSettings::setDataSaverEnabled,
+                                )
+                            },
+                            onClick = { AppSettings.setDataSaverEnabled(!dataSaverEnabled) },
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            icon = Icons.Rounded.Wifi,
+                            title = "Wi-Fi-only high-quality streaming",
+                            subtitle = "Caps mobile data streaming to Normal (~77 MB/hr) while keeping High/Very High on Wi-Fi",
+                            trailing = {
+                                Switch(
+                                    checked = wifiOnlyHighQuality,
+                                    onCheckedChange = AppSettings::setWifiOnlyHighQuality,
+                                )
+                            },
+                            onClick = { AppSettings.setWifiOnlyHighQuality(!wifiOnlyHighQuality) },
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            icon = Icons.Rounded.Download,
+                            title = "Disable automatic downloads on mobile data",
+                            subtitle = "Only download tracks over unmetered Wi-Fi connections",
+                            badge = stringResource(R.string.blocking).takeIf { wifiOnlyDownloads && metered == true },
+                            trailing = {
+                                Switch(
+                                    checked = wifiOnlyDownloads,
+                                    onCheckedChange = AppSettings::setWifiOnlyDownloads,
+                                )
+                            },
+                            onClick = { AppSettings.setWifiOnlyDownloads(!wifiOnlyDownloads) },
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            icon = Icons.Rounded.WebAssetOff,
+                            title = "Disable artwork loading on mobile data",
+                            subtitle = "Shows cached covers only on cellular; stops uncached thumbnail fetches",
+                            trailing = {
+                                Switch(
+                                    checked = !autoLoadArtworkOnMobileData,
+                                    onCheckedChange = { AppSettings.setAutoLoadArtworkOnMobileData(!it) },
+                                )
+                            },
+                            onClick = { AppSettings.setAutoLoadArtworkOnMobileData(!autoLoadArtworkOnMobileData) },
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            icon = Icons.Rounded.MotionPhotosOff,
+                            title = "Background data restriction",
+                            subtitle = "Blocks background sync, queue prefetching, and remote lookups when minimized or on cellular",
+                            trailing = {
+                                Switch(
+                                    checked = backgroundDataRestricted,
+                                    onCheckedChange = AppSettings::setBackgroundDataRestricted,
+                                )
+                            },
+                            onClick = { AppSettings.setBackgroundDataRestricted(!backgroundDataRestricted) },
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            icon = Icons.Rounded.Cached,
+                            title = "Audio preloading",
+                            subtitle = if (preloadAudioEnabled) {
+                                "Pre-buffers the next track for instant skips (paused automatically under Data Saver)"
+                            } else {
+                                "Disabled · Only fetches audio for the track currently playing"
+                            },
+                            trailing = {
+                                Switch(
+                                    checked = preloadAudioEnabled,
+                                    onCheckedChange = AppSettings::setPreloadAudioEnabled,
+                                )
+                            },
+                            onClick = { AppSettings.setPreloadAudioEnabled(!preloadAudioEnabled) },
+                        )
+                    }
+
+                    SettingsGroup(header = "Streaming Quality & Estimated Usage") {
                         SettingsRow(
                             icon = Icons.Rounded.Extension,
                             title = stringResource(R.string.source),
@@ -446,6 +554,7 @@ internal fun SettingsDetailRouteScreen(
                         SettingsRow(
                             icon = Icons.Rounded.Wifi,
                             title = stringResource(R.string.on_wifi),
+                            subtitle = "${wifiQuality.detail} · ${wifiQuality.hourly}",
                             badge = stringResource(R.string.in_use).takeIf { metered == false },
                             value = wifiQuality.localizedLabel(),
                             onClick = { picking = QualityTarget.WIFI },
@@ -454,9 +563,17 @@ internal fun SettingsDetailRouteScreen(
                         SettingsRow(
                             icon = Icons.Rounded.SignalCellularAlt,
                             title = stringResource(R.string.on_mobile_data),
+                            subtitle = "${cellularQuality.detail} · ${cellularQuality.hourly}",
                             badge = stringResource(R.string.in_use).takeIf { metered == true },
                             value = cellularQuality.localizedLabel(),
                             onClick = { picking = QualityTarget.CELLULAR },
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            icon = Icons.Rounded.BarChart,
+                            title = "Estimated hourly consumption",
+                            subtitle = AudioQuality.entries.joinToString(" · ") { "${it.label}: ${it.hourly}" },
+                            onClick = { picking = if (metered == true) QualityTarget.CELLULAR else QualityTarget.WIFI },
                         )
                         RowDivider()
                         SettingsRow(
@@ -482,6 +599,62 @@ internal fun SettingsDetailRouteScreen(
                                 )
                             },
                             onClick = { AppSettings.setDolbyAtmos(!dolbyAtmos) },
+                        )
+                    }
+
+                    val cacheUnlimited = cacheLimitBytes == AppSettings.UNLIMITED_CACHE_LIMIT_BYTES
+                    val cacheLimitMb = if (cacheUnlimited) {
+                        CACHE_UNLIMITED_STOP_MB
+                    } else {
+                        (cacheLimitBytes / (1024 * 1024)).toInt()
+                    }
+                    val unlimitedLabel = stringResource(R.string.song_cache_unlimited)
+                    val cacheLimitLabel = if (cacheUnlimited) unlimitedLabel else formatCacheSize(cacheLimitMb)
+                    SettingsGroup(header = "Cache & Storage Information") {
+                        SettingsRow(
+                            icon = Icons.Rounded.Storage,
+                            title = "Cached data used",
+                            subtitle = "Audio: ${formatBytes(audioCacheBytes)} · Artwork: ${formatBytes(imageCacheBytes)} · Pages: ${formatBytes(browseCacheBytes)}",
+                            value = formatBytes(totalCacheBytes),
+                        )
+                        RowDivider()
+                        SliderRow(
+                            icon = Icons.Rounded.Storage,
+                            title = stringResource(R.string.song_cache_limit),
+                            subtitle = when {
+                                cacheUnlimited -> stringResource(R.string.song_cache_unlimited_subtitle)
+                                cacheLimitMb > CACHE_WARNING_MB ->
+                                    stringResource(R.string.song_cache_large_subtitle, cacheLimitLabel)
+                                else -> stringResource(R.string.song_cache_limit_subtitle)
+                            },
+                            value = cacheLimitLabel,
+                            sliderValue = cacheLimitMb.toFloat(),
+                            onSliderValue = {
+                                AppSettings.setAudioCacheLimitBytes(it.roundToInt().toLong() * 1024 * 1024)
+                            },
+                            valueRange = (AppSettings.DEFAULT_CACHE_LIMIT_BYTES / (1024 * 1024)).toFloat()..
+                                CACHE_UNLIMITED_STOP_MB.toFloat(),
+                            steps = 19,
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            icon = Icons.Rounded.DeleteSweep,
+                            title = stringResource(R.string.clear_song_cache),
+                            subtitle = stringResource(R.string.clear_song_cache_subtitle),
+                            onClick = { confirmClearSongCache = true },
+                        )
+                        RowDivider()
+                        SettingsRow(
+                            icon = Icons.Rounded.DeleteSweep,
+                            title = "Clear artwork & page cache",
+                            subtitle = "Frees ${formatBytes(imageCacheBytes + browseCacheBytes)} of cached thumbnails and catalog pages",
+                            onClick = {
+                                val loader = SingletonImageLoader.get(context)
+                                loader.memoryCache?.clear()
+                                loader.diskCache?.clear()
+                                com.nevanstudio.nevtuneplus.data.innertube.Innertube.clearBrowseCache()
+                                Toast.makeText(context, imageCacheClearedMessage, Toast.LENGTH_SHORT).show()
+                            },
                         )
                     }
                 }
@@ -2297,6 +2470,14 @@ private fun formatCacheSize(mb: Int): String {
     if (mb < 1024) return "$mb MB"
     val gb = mb / 1024f
     return if (gb == gb.toInt().toFloat()) "${gb.toInt()} GB" else "%.1f GB".format(Locale.ROOT, gb)
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 MB"
+    val mb = bytes / (1024f * 1024f)
+    if (mb < 1f) return "${(bytes / 1024L).coerceAtLeast(1L)} KB"
+    if (mb < 1024f) return "%.1f MB".format(Locale.ROOT, mb)
+    return "%.2f GB".format(Locale.ROOT, mb / 1024f)
 }
 
 @Composable

@@ -81,14 +81,16 @@ object CanvasRepository {
         val artist = song.artist.cleaned()
         if (title.isBlank() || artist.isBlank()) return null
 
-        // Keyed on the track alone. The album is deliberately not part of
-        // this: it arrives after the player opens, and keying on it made the
-        // late arrival look like a different question and run the whole chain
-        // a second time. [reusable] decides when the earlier answer still
-        // stands instead.
-        val album = song.albumName
         val spotifyFirst = AppSettings.prioritizeSpotifyCanvas.value
         val key = cacheKey("song|${song.videoId}", spotifyFirst)
+        if (AppSettings.dataSaverActive ||
+            (AppSettings.meteredConnection.value == true && !AppSettings.canvasOverCellular.value) ||
+            !AppSettings.shouldAllowBackgroundNetwork
+        ) {
+            return synchronized(cache) { cache[key]?.artwork }
+        }
+
+        val album = song.albumName
 
         return resolve(key, album != null) {
             if (spotifyFirst) {

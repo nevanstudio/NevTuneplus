@@ -54,7 +54,11 @@ object InnertubeParser {
      */
     fun parseSearch(response: JsonObject): List<SearchResult> = parseSearchPage(response).rows
 
-    fun parseSearchPage(response: JsonObject, includeVideos: Boolean = false): SearchPage {
+    fun parseSearchPage(
+        response: JsonObject,
+        includeVideos: Boolean = false,
+        includeAllTracks: Boolean = false,
+    ): SearchPage {
         // The "All" tab spreads results across several shelf types (card shelf
         // for the top result, then one shelf per category). Its promoted top
         // result lives on the card itself, not in a responsive row, so read it
@@ -84,9 +88,9 @@ object InnertubeParser {
             topResults.forEach { result ->
                 when (result) {
                     is SearchResult.TopTrack -> {
-                        // The mixed All page stays nevanstudio-only; nevanstudio-video uploads
-                        // belong exclusively to the dedicated Videos tab.
-                        if (!result.song.isVideo && seen.add("v:${result.song.videoId}")) add(result)
+                        if ((includeAllTracks || !result.song.isVideo) && seen.add("v:${result.song.videoId}")) {
+                            add(result)
+                        }
                     }
                     is SearchResult.Browse -> {
                         if (seen.add("b:${result.item.browseId}")) add(result)
@@ -104,9 +108,9 @@ object InnertubeParser {
                 } else {
                     val fallback = cardCredits.firstOrNull { it.first === renderer }?.second
                     parseResponsiveListItem(renderer, fallback ?: Credits())?.let { song ->
-                        // The mixed All page stays nevanstudio-only; the dedicated Videos
-                        // filter is the one place nevanstudio-video uploads belong.
-                        if (song.isVideo == includeVideos && seen.add("v:${song.videoId}")) {
+                        // Keep both official tracks and video/unreleased uploads on the All tab,
+                        // while dedicated Songs/Videos filters stay strict.
+                        if ((includeAllTracks || song.isVideo == includeVideos) && seen.add("v:${song.videoId}")) {
                             add(SearchResult.Track(song))
                         }
                     }
@@ -702,7 +706,7 @@ object InnertubeParser {
             // The row type word is the clean signal when present ("All" tab);
             // otherwise a nevanstudio-video upload gives itself away with widescreen
             // art where a catalogue track has square album cover art.
-            isVideo = rowType == "video" || thumbnails.isNotSquare(),
+            isVideo = rowType == "video" || thumbnails.isNotSquare() || renderer.isVideoMusicType(),
             isExplicit = renderer.hasExplicitBadge(),
         )
     }
@@ -745,7 +749,7 @@ object InnertubeParser {
             artists = completeArtistCredits(artist.orEmpty(), credits.artists),
             albumId = credits.albumId,
             albumName = credits.albumName,
-            isVideo = rowType == "video" || thumbnails.isNotSquare(),
+            isVideo = rowType == "video" || thumbnails.isNotSquare() || renderer.isVideoMusicType(),
             isExplicit = renderer["subtitleBadges"].hasExplicitBadge(),
         )
     }
@@ -1519,6 +1523,12 @@ private fun JsonElement?.hasKey(key: String): Boolean = when (this) {
 private fun JsonObject.isPrivateUpload(): Boolean =
     hasKey("musicDeletePrivatelyOwnedEntityCommand") ||
         findString("musicVideoType")?.contains("PRIVATELY_OWNED", ignoreCase = true) == true
+
+private fun JsonObject.isVideoMusicType(): Boolean =
+    when (findString("musicVideoType")?.uppercase(Locale.ROOT)) {
+        "MUSIC_VIDEO_TYPE_UGC", "MUSIC_VIDEO_TYPE_OMV" -> true
+        else -> false
+    }
 
 private fun JsonElement?.runs(): String =
     this.a("runs")?.joinToString("") { it.s("text").orEmpty() }.orEmpty()

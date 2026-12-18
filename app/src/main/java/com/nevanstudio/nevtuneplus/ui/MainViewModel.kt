@@ -17,6 +17,8 @@ import com.nevanstudio.nevtuneplus.data.AppUpdateChecker
 import com.nevanstudio.nevtuneplus.data.LocalMediaRepository
 import com.nevanstudio.nevtuneplus.data.LikeState
 import com.nevanstudio.nevtuneplus.data.YtMusicRepository
+import com.nevanstudio.nevtuneplus.data.model.ArtworkRequestPolicy
+import com.nevanstudio.nevtuneplus.data.model.PersonalizedExploreFeed
 import com.nevanstudio.nevtuneplus.data.model.SPOTIFY_MISSING_PREFIX
 import com.nevanstudio.nevtuneplus.data.model.SPOTIFY_PENDING_PREFIX
 import com.nevanstudio.nevtuneplus.data.model.filterPersonalizedHomeShelves
@@ -29,6 +31,7 @@ import com.nevanstudio.nevtuneplus.data.spotify.SpotifyHomeFeed
 import com.nevanstudio.nevtuneplus.data.spotify.SpotifyImporter
 import com.nevanstudio.nevtuneplus.data.spotify.SpotifyLibrary
 import com.nevanstudio.nevtuneplus.data.spotify.SpotifyTrack
+import com.nevanstudio.nevtuneplus.data.stats.ListeningStats
 import com.nevanstudio.nevtuneplus.data.stats.LocalLibraryStore
 import com.nevanstudio.nevtuneplus.data.lyrics.EmbeddedLyrics
 import com.nevanstudio.nevtuneplus.data.lyrics.LyricLine
@@ -127,6 +130,8 @@ private data class LocalLibrarySyncTrigger(
 )
 
 internal const val HOME_AUTO_REFRESH_INTERVAL_MS = 24L * 60L * 60L * 1000L
+private const val EXPLORE_REFRESH_INTERVAL_MS = 10L * 60L * 1000L
+private const val DETAIL_CACHE_TTL_MS = 15L * 60L * 1000L
 
 internal fun shouldAutoRefreshHome(
     nowMs: Long,
@@ -209,6 +214,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _explore = MutableStateFlow<UiState<List<MoodGenreSection>>>(UiState.Loading)
     val explore: StateFlow<UiState<List<MoodGenreSection>>> = _explore.asStateFlow()
+
+    private val _personalizedExplore = MutableStateFlow<UiState<PersonalizedExploreFeed>>(UiState.Loading)
+    val personalizedExplore: StateFlow<UiState<PersonalizedExploreFeed>> = _personalizedExplore.asStateFlow()
+
+    val exploreInterests: StateFlow<List<String>> = AppSettings.exploreInterests
+    private val exploreFeedGeneration = AtomicLong(0L)
+    private var lastExploreSignature: String? = null
+    private var lastExploreLoadedAtMs = 0L
+
+    private data class CachedDetailPage(
+        val page: DetailPage,
+        val cachedAtMs: Long,
+    )
+    private val detailPageCache = object : java.util.LinkedHashMap<String, CachedDetailPage>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedDetailPage>?): Boolean = size > 24
+    }
 
     private val _selectedMoodGenre = MutableStateFlow<MoodGenre?>(null)
     val selectedMoodGenre: StateFlow<MoodGenre?> = _selectedMoodGenre.asStateFlow()
@@ -486,6 +507,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (durationMs <= 0L) {
                 // Duration arrives a beat after the track does; wait for it.
                 lyricsFor = null
+                return@launch
+            }
+            if (AppSettings.dataSaverActive || !AppSettings.shouldAllowBackgroundNetwork) {
+                _lyrics.value = null
+                _lyricsSource.value = null
+                _lyricsChecked.value = true
                 return@launch
             }
             val found = LyricsRepository.lyrics(
@@ -1728,7 +1755,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         loadHome()
-        loadExplore()
         viewModelScope.launch {
             AppSettings.spotifySpdcToken.collectLatest { token ->
                 onSpotifyTokenChanged(token)
@@ -2009,9 +2035,85 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         }
                         homeJob.join()
                     }
-                    Feed.EXPLORE -> fetchExplore()
+                    Feed.EXPLORE -> coroutineScope {
+                        fetchExplore()
+                        fetchPersonalizedExplore(showLoading = false)
+                    }
                     Feed.LIBRARY -> fetchLibrary(identity)
                 }
+            }
+        }
+    }
+
+    fun onExploreShown() {
+        val signature = quickExploreSignature()
+        val stale = lastExploreLoadedAtMs == 0L ||
+            (System.currentTimeMillis() - lastExploreLoadedAtMs) >= EXPLORE_REFRESH_INTERVAL_MS
+        if (_personalizedExplore.value !is UiState.Success || signature != lastExploreSignature || stale) {
+            loadPersonalizedExplore(showLoading = _personalizedExplore.value !is UiState.Success)
+        }
+    }
+
+    fun toggleExploreInterest(interest: String) {
+        AppSettings.toggleExploreInterest(interest)
+        loadPersonalizedExplore(showLoading = false)
+    }
+
+    fun loadPersonalizedExplore(showLoading: Boolean = true) {
+        if (showLoading) _personalizedExplore.value = UiState.Loading
+        viewModelScope.launch { fetchPersonalizedExplore(showLoading = showLoading) }
+    }
+
+    private fun quickExploreSignature(): String {
+        val favCount = LocalLibraryStore.favorites.value.size
+        val plCount = _playlists.value.size
+        val homeCount = (_home.value as? UiState.Success)?.data?.size ?: 0
+        val spCount = _spotifyHome.value?.topTracks?.size ?: 0
+        val interests = AppSettings.exploreInterests.value.joinToString(",")
+        return "${listenerKey()}|$interests|$favCount|$plCount|$homeCount|$spCount|${AppSettings.hideExplicitContent.value}|${AppSettings.dataSaverActive}"
+    }
+
+    private suspend fun fetchPersonalizedExplore(showLoading: Boolean = false) {
+        val gen = exploreFeedGeneration.incrementAndGet()
+        if (showLoading && _personalizedExplore.value !is UiState.Success) {
+            _personalizedExplore.value = UiState.Loading
+        }
+        runCatching {
+            val context = getApplication<Application>()
+            val snapshots = ListeningStats.trackSnapshot()
+            val hourPlays = ListeningStats.hourOfDayPlays()
+            val downloaded = runCatching { Downloads.getDownloadedSongs(context) }.getOrDefault(emptyList())
+            val localPlaylistSongs = com.nevanstudio.nevtuneplus.data.spotify.LocalPlaylistStore.playlists.value
+                .flatMap { it.songs }
+                .take(80)
+            val preloadedMoods = (_explore.value as? UiState.Success)?.data
+            val input = ExploreEngineInput(
+                listeningSnapshots = snapshots,
+                hourOfDayPlays = hourPlays,
+                favorites = LocalLibraryStore.favorites.value,
+                library = (_library.value as? UiState.Success)?.data,
+                userPlaylists = _playlists.value,
+                localPlaylistSongs = localPlaylistSongs,
+                downloadedSongs = downloaded,
+                homeShelves = (_home.value as? UiState.Success)?.data.orEmpty(),
+                spotifyHome = _spotifyHome.value,
+                selectedInterests = AppSettings.exploreInterests.value,
+                hideExplicitContent = AppSettings.hideExplicitContent.value,
+                dataSaverActive = AppSettings.dataSaverActive,
+            )
+            val feed = PersonalizedExploreEngine.build(input, preloadedMoodSections = preloadedMoods)
+            if (exploreFeedGeneration.get() != gen) return
+            if (feed.allSections.isNotEmpty()) {
+                _explore.value = UiState.Success(feed.allSections)
+                loadMoodGenreArtwork(feed.allSections)
+            }
+            val signature = "${quickExploreSignature()}|${snapshots.sumOf { it.plays }}"
+            lastExploreSignature = signature
+            lastExploreLoadedAtMs = System.currentTimeMillis()
+            _personalizedExplore.value = UiState.Success(feed)
+        }.onFailure { err ->
+            if (exploreFeedGeneration.get() == gen && _personalizedExplore.value !is UiState.Success) {
+                _personalizedExplore.value = UiState.Error(err.friendly())
             }
         }
     }
@@ -2042,26 +2144,44 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * without saturating the browse client or delaying the category list.
      */
     private fun loadMoodGenreArtwork(sections: List<MoodGenreSection>) {
+        if (AppSettings.dataSaverActive || ArtworkRequestPolicy.blockNetwork || !AppSettings.shouldAllowBackgroundNetwork) return
         val perfConfig = AdaptivePerformanceEngine.config.value
         if (!perfConfig.enableBackgroundPreload) return
         viewModelScope.launch {
             val limiter = Semaphore(perfConfig.preloadConcurrency.coerceAtLeast(1))
             coroutineScope {
-                sections.flatMap(MoodGenreSection::items).forEach { item ->
+                sections.flatMap(MoodGenreSection::items).take(12).forEach { item ->
                     launch {
                         val artwork = limiter.withPermit {
                             YtMusicRepository.moodGenreArtwork(item.browseId, item.params).getOrNull()
                         } ?: return@launch
+                        val applyArtwork: (List<MoodGenreSection>) -> List<MoodGenreSection> = { list ->
+                            list.map { section ->
+                                section.copy(items = section.items.map { currentItem ->
+                                    if (currentItem.browseId == item.browseId && currentItem.params == item.params) {
+                                        currentItem.copy(thumbnailUrl = artwork)
+                                    } else {
+                                        currentItem
+                                    }
+                                })
+                            }
+                        }
                         val current = (_explore.value as? UiState.Success)?.data ?: return@launch
-                        _explore.value = UiState.Success(current.map { section ->
-                            section.copy(items = section.items.map { currentItem ->
-                                if (currentItem.browseId == item.browseId && currentItem.params == item.params) {
-                                    currentItem.copy(thumbnailUrl = artwork)
-                                } else {
-                                    currentItem
-                                }
-                            })
-                        })
+                        val updatedSections = applyArtwork(current)
+                        _explore.value = UiState.Success(updatedSections)
+                        (_personalizedExplore.value as? UiState.Success)?.data?.let { feed ->
+                            _personalizedExplore.value = UiState.Success(
+                                feed.copy(
+                                    moodCollections = feed.moodCollections.map { c ->
+                                        if (c.browseId == item.browseId && c.params == item.params) c.copy(thumbnailUrl = artwork) else c
+                                    },
+                                    genreExplorations = feed.genreExplorations.map { c ->
+                                        if (c.browseId == item.browseId && c.params == item.params) c.copy(thumbnailUrl = artwork) else c
+                                    },
+                                    allSections = updatedSections,
+                                ),
+                            )
+                        }
                     }
                 }
             }
@@ -3234,6 +3354,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val resolved = browseTypeOf(browseId, type)
+        val isLocalOrRemote = browseId.startsWith("local:") ||
+            remoteLibrary(browseId) != null ||
+            com.nevanstudio.nevtuneplus.data.spotify.LocalPlaylistStore.getPlaylist(browseId) != null
+        if (!isLocalOrRemote) {
+            val cached = synchronized(detailPageCache) { detailPageCache[browseId] }
+            if (cached != null && (System.currentTimeMillis() - cached.cachedAtMs) < DETAIL_CACHE_TTL_MS) {
+                _detailStack.value += cached.page.copy(
+                    title = cached.page.title.ifBlank { title },
+                    subtitle = cached.page.subtitle.ifBlank { subtitle },
+                    thumbnailUrl = cached.page.thumbnailUrl ?: thumbnailUrl,
+                    isExplicit = cached.page.isExplicit ?: isExplicit,
+                )
+                return
+            }
+        }
         _detailStack.value += DetailPage(
             browseId = browseId,
             title = title,
@@ -3362,11 +3497,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // Update by id — the user may have pushed another page meanwhile.
             // A page showing its downloaded copy takes only a real listing: a
             // failed or empty fetch leaves the downloaded tracks up.
+            var builtPage: DetailPage? = null
             _detailStack.value = _detailStack.value.map {
                 if (it.browseId == browseId &&
                     (it.songs is UiState.Loading || (onDevice.isNotEmpty() && state is UiState.Success))
                 ) {
-                    it.copy(
+                    val updated = it.copy(
                         songs = state,
                         sections = sections,
                         thumbnailUrl = artwork ?: it.thumbnailUrl,
@@ -3381,8 +3517,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         subscription = subscription,
                         isExplicit = it.isExplicit,
                     )
+                    builtPage = updated
+                    updated
                 } else {
                     it
+                }
+            }
+            if (builtPage != null && state is UiState.Success && local == null && localPlaylist == null && remote == null && !browseId.startsWith("local:")) {
+                synchronized(detailPageCache) {
+                    detailPageCache[browseId] = CachedDetailPage(builtPage!!, System.currentTimeMillis())
                 }
             }
             // Only once the first page is on screen: [fillIn] appends to it,

@@ -224,6 +224,13 @@ object AppSettings {
      * second is recoverable by the person it happens to.
      */
     val wifiOnlyDownloads = MutableStateFlow(true)
+    val dataSaverEnabled = MutableStateFlow(false)
+    val wifiOnlyHighQuality = MutableStateFlow(false)
+    val preloadAudioEnabled = MutableStateFlow(true)
+    val autoLoadArtworkOnMobileData = MutableStateFlow(true)
+    val backgroundDataRestricted = MutableStateFlow(false)
+    val isAppInBackground = MutableStateFlow(false)
+    val exploreInterests = MutableStateFlow<List<String>>(emptyList())
 
     /**
      * Keep ordinary downloads in Music/NevTune+ where other nevanstudio apps can see
@@ -839,6 +846,18 @@ object AppSettings {
      */
     val streamCeilingOverride = MutableStateFlow<AudioQuality?>(null)
 
+    val dataSaverActive: Boolean
+        get() = dataSaverEnabled.value
+
+    val shouldPreloadAudio: Boolean
+        get() = preloadAudioEnabled.value &&
+            !dataSaverActive &&
+            !(backgroundDataRestricted.value && (meteredConnection.value == true || isAppInBackground.value))
+
+    val shouldAllowBackgroundNetwork: Boolean
+        get() = !dataSaverActive &&
+            !(backgroundDataRestricted.value && (meteredConnection.value == true || isAppInBackground.value))
+
     /** The ceiling that applies to a stream started right now. */
     val effectiveAudioQuality: AudioQuality
         get() {
@@ -853,10 +872,15 @@ object AppSettings {
                 in 1500..4999 -> AudioQuality.HIGH
                 else -> chosen
             }
-            val bounded = if (chosen.ordinal > networkCap.ordinal) networkCap else chosen
+            var bounded = if (chosen.ordinal > networkCap.ordinal) networkCap else chosen
+            if (wifiOnlyHighQuality.value && meteredConnection.value == true && bounded.ordinal > AudioQuality.MEDIUM.ordinal) {
+                bounded = AudioQuality.MEDIUM
+            }
+            if (dataSaverActive && bounded.ordinal > AudioQuality.LOW.ordinal) {
+                bounded = AudioQuality.LOW
+            }
             val cap = streamCeilingOverride.value ?: return bounded
             return if (bounded.ordinal > cap.ordinal) cap else bounded
-            return if (chosen.ordinal > cap.ordinal) cap else chosen
         }
 
     /**
@@ -868,7 +892,7 @@ object AppSettings {
      * would blame a Wi-Fi setting for an outage.
      */
     val downloadsAllowedNow: Boolean
-        get() = !wifiOnlyDownloads.value || meteredConnection.value != true
+        get() = meteredConnection.value != true || (!wifiOnlyDownloads.value && !dataSaverEnabled.value)
 
     /**
      * [authStore] is the application's own, passed in rather than opened again:
@@ -915,6 +939,17 @@ object AppSettings {
         migrateDownloadQuality()
         downloadQuality.value = readDownloadQuality()
         wifiOnlyDownloads.value = prefs.getBoolean(KEY_WIFI_ONLY_DOWNLOADS, true)
+        dataSaverEnabled.value = prefs.getBoolean(KEY_DATA_SAVER_ENABLED, false)
+        wifiOnlyHighQuality.value = prefs.getBoolean(KEY_WIFI_ONLY_HIGH_QUALITY, false)
+        preloadAudioEnabled.value = prefs.getBoolean(KEY_PRELOAD_AUDIO_ENABLED, true)
+        autoLoadArtworkOnMobileData.value = prefs.getBoolean(KEY_AUTO_LOAD_ARTWORK_MOBILE, true)
+        backgroundDataRestricted.value = prefs.getBoolean(KEY_BACKGROUND_DATA_RESTRICTED, false)
+        exploreInterests.value = prefs.getString(KEY_EXPLORE_INTERESTS, null)
+            ?.split("|")
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            .orEmpty()
+        updateArtworkRequestPolicy()
         exportDownloads.value = prefs.getBoolean(KEY_EXPORT_DOWNLOADS, false)
         crossfadeSeconds.value = prefs.getInt(KEY_CROSSFADE, 0)
         smartFadeEnabled.value = prefs.getBoolean(KEY_SMART_FADE, false)
@@ -1226,6 +1261,7 @@ object AppSettings {
                 capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
             ) capabilities.linkDownstreamBandwidthKbps.coerceAtLeast(0) else 0
             refreshAdaptivePerformance(context)
+            updateArtworkRequestPolicy()
         }
         refresh()
         runCatching {
@@ -1284,6 +1320,51 @@ object AppSettings {
     fun setWifiOnlyDownloads(value: Boolean) {
         wifiOnlyDownloads.value = value
         prefs.edit { putBoolean(KEY_WIFI_ONLY_DOWNLOADS, value) }
+    }
+
+    fun setDataSaverEnabled(value: Boolean) {
+        dataSaverEnabled.value = value
+        prefs.edit { putBoolean(KEY_DATA_SAVER_ENABLED, value) }
+        updateArtworkRequestPolicy()
+    }
+
+    fun setWifiOnlyHighQuality(value: Boolean) {
+        wifiOnlyHighQuality.value = value
+        prefs.edit { putBoolean(KEY_WIFI_ONLY_HIGH_QUALITY, value) }
+    }
+
+    fun setPreloadAudioEnabled(value: Boolean) {
+        preloadAudioEnabled.value = value
+        prefs.edit { putBoolean(KEY_PRELOAD_AUDIO_ENABLED, value) }
+    }
+
+    fun setAutoLoadArtworkOnMobileData(value: Boolean) {
+        autoLoadArtworkOnMobileData.value = value
+        prefs.edit { putBoolean(KEY_AUTO_LOAD_ARTWORK_MOBILE, value) }
+        updateArtworkRequestPolicy()
+    }
+
+    fun setBackgroundDataRestricted(value: Boolean) {
+        backgroundDataRestricted.value = value
+        prefs.edit { putBoolean(KEY_BACKGROUND_DATA_RESTRICTED, value) }
+    }
+
+    fun setAppInBackground(inBackground: Boolean) {
+        isAppInBackground.value = inBackground
+    }
+
+    fun toggleExploreInterest(interest: String) {
+        val current = exploreInterests.value.toMutableList()
+        if (!current.remove(interest)) current += interest
+        exploreInterests.value = current
+        prefs.edit { putString(KEY_EXPLORE_INTERESTS, current.joinToString("|")) }
+    }
+
+    fun updateArtworkRequestPolicy() {
+        com.nevanstudio.nevtuneplus.data.model.ArtworkRequestPolicy.maxPixels =
+            if (dataSaverActive) 256 else null
+        com.nevanstudio.nevtuneplus.data.model.ArtworkRequestPolicy.blockNetwork =
+            !autoLoadArtworkOnMobileData.value && meteredConnection.value == true
     }
 
     fun setCrossfadeSeconds(value: Int) {
@@ -2313,6 +2394,12 @@ object AppSettings {
     private const val KEY_SWIPE_TO_PLAY_NEXT = "swipe_to_play_next"
     private const val KEY_DONT_REPEAT_SUGGESTIONS = "dont_repeat_suggestions"
     private const val KEY_PREFER_MUSIC_ONLY = "prefer_music_only"
+    private const val KEY_DATA_SAVER_ENABLED = "data_saver_enabled"
+    private const val KEY_WIFI_ONLY_HIGH_QUALITY = "wifi_only_high_quality"
+    private const val KEY_PRELOAD_AUDIO_ENABLED = "preload_audio_enabled"
+    private const val KEY_AUTO_LOAD_ARTWORK_MOBILE = "auto_load_artwork_mobile"
+    private const val KEY_BACKGROUND_DATA_RESTRICTED = "background_data_restricted"
+    private const val KEY_EXPLORE_INTERESTS = "explore_interests"
     private const val KEY_SMART_VERSION_ALIGNMENT = "smart_version_alignment"
     private const val KEY_REDUCE_BLUR = "reduce_dynamic_blur"
     private const val KEY_PROGRESSIVE_SCROLL_EDGE_BLUR = "progressive_scroll_edge_blur"

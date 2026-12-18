@@ -1432,6 +1432,23 @@ class PlaybackService : MediaLibraryService() {
                 applyOutputRoute()
             }
         }
+        scope.launch {
+            combine(
+                AppSettings.dataSaverEnabled,
+                AppSettings.preloadAudioEnabled,
+                AppSettings.backgroundDataRestricted,
+                AppSettings.isAppInBackground,
+                AppSettings.meteredConnection,
+            ) { _, _, _, _, _ -> AppSettings.shouldPreloadAudio }
+                .distinctUntilChanged()
+                .collect { allowPreload ->
+                    if (!allowPreload) {
+                        cancelPrefetch()
+                    } else {
+                        player?.takeIf { it.isPlaying }?.let(::prefetchAround)
+                    }
+                }
+        }
 
         val streamResolver = ResolvingDataSource.Resolver { dataSpec ->
             // Which track everything below is for, said once, because none of
@@ -6320,6 +6337,10 @@ class PlaybackService : MediaLibraryService() {
             cancelPrefetch()
             return
         }
+        if (AppSettings.dataSaverActive || !AppSettings.shouldPreloadAudio) {
+            cancelPrefetch()
+            return
+        }
         val nextIndex = player.nextMediaItemIndex
         val upcomingSongs = if (nextIndex != C.INDEX_UNSET) {
             val end = (nextIndex + AudioCache.QUEUE_DEPTH - 1).coerceAtMost(player.mediaItemCount - 1)
@@ -6508,12 +6529,22 @@ class PlaybackService : MediaLibraryService() {
         val memInfo = android.app.ActivityManager.MemoryInfo()
         am?.getMemoryInfo(memInfo)
         val isLowRam = am?.isLowRamDevice == true || (memInfo.totalMem in 1L..2_684_354_560L)
+        val saveData = AppSettings.dataSaverActive ||
+            (AppSettings.meteredConnection.value == true && AppSettings.wifiOnlyHighQuality.value)
 
-        val targetBufferBytes = if (isLowRam) 4 * 1024 * 1024 else FAR_BUFFER_BYTES
+        val targetBufferBytes = when {
+            saveData -> 2 * 1024 * 1024
+            isLowRam -> 4 * 1024 * 1024
+            else -> FAR_BUFFER_BYTES
+        }
         val startPlaybackMs = if (isTv || isLowRam) 1_200 else 1_500
         val resumePlaybackMs = if (isTv || isLowRam) 1_800 else RESUME_PLAYBACK_MS
-        val backBufferMs = if (isLowRam) 10 * 1000 else BACK_BUFFER_MS
-        val maxBufferMs = if (isLowRam) 5 * 60 * 1000 else FAR_BUFFER_MS
+        val backBufferMs = if (isLowRam || saveData) 10 * 1000 else BACK_BUFFER_MS
+        val maxBufferMs = when {
+            saveData -> 45 * 1000
+            isLowRam -> 5 * 60 * 1000
+            else -> FAR_BUFFER_MS
+        }
 
         return DefaultLoadControl.Builder()
             .setBufferDurationsMs(

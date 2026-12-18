@@ -202,8 +202,12 @@ internal fun SettingsHomeScreen(
                     SettingsNavCard {
                         SettingsNavRow(
                             icon = SettingsIcons.AudioQuality,
-                            title = "Audio quality",
-                            value = wifiQuality.homeValueLabel(),
+                            title = "Data usage & quality",
+                            value = if (AppSettings.dataSaverEnabled.collectAsStateWithLifecycle().value) {
+                                "Data Saver"
+                            } else {
+                                wifiQuality.homeValueLabel()
+                            },
                             onClick = { onNavigate(AppRoute.SettingsDetail(SettingsSection.AUDIO_QUALITY)) },
                             reduceMotion = reduceMotion,
                         )

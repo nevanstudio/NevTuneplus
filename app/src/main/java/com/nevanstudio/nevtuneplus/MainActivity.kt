@@ -352,6 +352,8 @@ import com.nevanstudio.nevtuneplus.ui.player.PlayerDock
 import com.nevanstudio.nevtuneplus.ui.screens.DetailScreen
 import com.nevanstudio.nevtuneplus.ui.screens.sortedForDetail
 import com.nevanstudio.nevtuneplus.ui.screens.ExploreScreen
+import com.nevanstudio.nevtuneplus.ui.screens.PersonalizedExploreScreen
+import com.nevanstudio.nevtuneplus.ui.PersonalizedExploreEngine
 import com.nevanstudio.nevtuneplus.ui.screens.LocalFolder
 import com.nevanstudio.nevtuneplus.ui.screens.LocalFolderState
 import androidx.compose.foundation.layout.ColumnScope
@@ -895,6 +897,7 @@ private fun NevTunePlusApp(
     val query by viewModel.query.collectAsStateWithLifecycle()
     val results by viewModel.results.collectAsStateWithLifecycle()
     val exploreState by viewModel.explore.collectAsStateWithLifecycle()
+    val personalizedExploreState by viewModel.personalizedExplore.collectAsStateWithLifecycle()
     val selectedMoodGenre by viewModel.selectedMoodGenre.collectAsStateWithLifecycle()
     val moodGenreShelves by viewModel.moodGenreShelves.collectAsStateWithLifecycle()
     val libraryState by viewModel.library.collectAsStateWithLifecycle()
@@ -1234,6 +1237,7 @@ private fun NevTunePlusApp(
     // something is exactly when it needs re-fetching.
     LaunchedEffect(currentFeed) {
         if (currentFeed == MainViewModel.Feed.HOME) viewModel.onHomeShown()
+        if (currentFeed == MainViewModel.Feed.EXPLORE) viewModel.onExploreShown()
         // Likewise for Library: a playlist created or a song liked since it
         // was last fetched is a change to exactly this page.
         if (currentFeed == MainViewModel.Feed.LIBRARY) viewModel.onLibraryShown()
@@ -3721,11 +3725,58 @@ HomeScreen(
                                     onRetry = { viewModel.openMoodGenre(category) },
                                     contentPadding = listPadding,
                                 )
-                            } ?: ExploreScreen(
-                                state = exploreState,
+                            } ?: PersonalizedExploreScreen(
+                                state = personalizedExploreState,
                                 listState = exploreListState,
+                                onItemClick = { item, sectionTitle ->
+                                    val song = shelfSong(item)
+                                    val browseId = item.browseId
+                                    when {
+                                        song != null -> playRadio(
+                                            song,
+                                            QueueSource(sectionTitle, PlaybackSourceType.EXPLORE),
+                                        )
+                                        browseId != null -> viewModel.openDetail(
+                                            browseId = browseId,
+                                            title = item.title,
+                                            subtitle = item.subtitle,
+                                            thumbnailUrl = item.thumbnailUrl,
+                                            isExplicit = item.isExplicit,
+                                        )
+                                    }
+                                },
+                                onItemLongPress = onShelfLongPress,
+                                onArtistClick = { artist ->
+                                    val rawId = artist.browseId
+                                    if (!rawId.startsWith(PersonalizedExploreEngine.ARTIST_SEARCH_PREFIX)) {
+                                        viewModel.openDetail(
+                                            browseId = rawId,
+                                            title = artist.name,
+                                            subtitle = artist.subtitle,
+                                            thumbnailUrl = artist.thumbnailUrl,
+                                            type = BrowseType.ARTIST,
+                                        )
+                                    } else {
+                                        scope.launch {
+                                            val found = YtMusicRepository.findArtistPageId(artist.name).getOrNull()
+                                            if (found != null) {
+                                                viewModel.openDetail(
+                                                    browseId = found,
+                                                    title = artist.name,
+                                                    subtitle = artist.subtitle,
+                                                    thumbnailUrl = artist.thumbnailUrl,
+                                                    type = BrowseType.ARTIST,
+                                                )
+                                            } else {
+                                                viewModel.onQueryChange(artist.name)
+                                                selectedTab = TAB_SEARCH
+                                            }
+                                        }
+                                    }
+                                },
                                 onCategoryClick = viewModel::openMoodGenre,
-                                onRetry = viewModel::loadExplore,
+                                onToggleInterest = viewModel::toggleExploreInterest,
+                                onRetry = viewModel::loadPersonalizedExplore,
                                 refreshing = MainViewModel.Feed.EXPLORE in refreshing,
                                 onRefresh = { viewModel.refresh(MainViewModel.Feed.EXPLORE) },
                                 pullState = explorePull,

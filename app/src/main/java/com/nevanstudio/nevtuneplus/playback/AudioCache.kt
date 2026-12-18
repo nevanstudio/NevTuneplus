@@ -317,6 +317,9 @@ object AudioCache {
         }
     }
 
+    /** Bytes currently occupied on disk by the ExoPlayer song cache. */
+    fun cacheSizeBytes(): Long = if (::cache.isInitialized) runCatching { cache.cacheSpace }.getOrDefault(0L) else 0L
+
     /** Drops everything on disk. The listener asked; no grace period. */
     fun clear(onComplete: () -> Unit = {}) {
         cancel()
@@ -1268,6 +1271,10 @@ object AudioCache {
      * of skips only wherever the listener actually lands is worth chasing.
      */
     fun prefetchQueue(upcoming: List<Upcoming>) {
+        if (!AppSettings.shouldPreloadAudio) {
+            cancel()
+            return
+        }
         val mediaIds = upcoming.map { it.mediaId }
         if (mediaIds == pendingQueue) return
         android.util.Log.d("BCFetchDebug", "prefetchQueue: head ${pendingQueue.firstOrNull()} -> ${mediaIds.firstOrNull()}")
