@@ -40,6 +40,11 @@ on:
         required: false
         default: true
         type: boolean
+      overwrite_existing:
+        description: "Overwrite existing release notes and assets if the release already exists"
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -437,6 +442,7 @@ jobs:
         env:
           CUSTOM_NOTES: ${{ inputs.release_notes }}
           BANNER_URL: ${{ inputs.banner_url }}
+          OVERWRITE_EXISTING: ${{ inputs.overwrite_existing != false }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -506,40 +512,48 @@ jobs:
             cp "$NOTES_FILE" "$FINAL_NOTES"
           fi
 
+          IS_EXISTING_PUBLISHED=false
           if existing="$(gh release view "$TAG" --json isDraft,assets 2>/dev/null)"; then
             is_draft="$(jq -r '.isDraft' <<< "$existing")"
             asset_count="$(jq '.assets | length' <<< "$existing")"
             if [ "$is_draft" != "true" ]; then
-              tag_commit="$(git rev-parse "${TAG}^{commit}")"
-              source_commit="$(git rev-parse HEAD)"
-              if [ "$tag_commit" = "$source_commit" ]; then
-                echo "Release $TAG already exists for this exact commit; treating this rerun as successful without changing it."
-                exit 0
+              if [ "${OVERWRITE_EXISTING:-true}" = "true" ]; then
+                echo "Release $TAG is already published; updating release notes and overwriting matching assets."
+                IS_EXISTING_PUBLISHED=true
+                gh release edit "$TAG" --title "NevTune+ ${VERSION_NAME}" --notes-file "$FINAL_NOTES"
+              else
+                tag_commit="$(git rev-parse "${TAG}^{commit}" 2>/dev/null || true)"
+                source_commit="$(git rev-parse HEAD)"
+                if [ -n "$tag_commit" ] && [ "$tag_commit" = "$source_commit" ]; then
+                  echo "Release $TAG already exists for this exact commit; leaving it unchanged (overwrite_existing=false)."
+                  exit 0
+                fi
+                echo "::error::Release $TAG is already published at ${tag_commit:-unknown}, but this run is building $source_commit. Enable overwrite_existing to update it, or rerun with a new tag."
+                exit 1
               fi
-              echo "::error::Release $TAG is already published at $tag_commit, but this run is building $source_commit. Published releases are left unchanged; rerun with a new, unique tag."
-              exit 1
+            else
+              if [ "$asset_count" -ne 0 ] && [ "${OVERWRITE_EXISTING:-true}" != "true" ]; then
+                echo "::error::Draft release $TAG already contains assets and overwrite_existing is false."
+                exit 1
+              fi
+              echo "Reusing existing draft release for $TAG and updating release notes."
+              gh release edit "$TAG" --title "NevTune+ ${VERSION_NAME}" --notes-file "$FINAL_NOTES"
             fi
-            if [ "$asset_count" -ne 0 ]; then
-              echo "::error::Draft release $TAG already contains assets. Refusing to overwrite it."
-              exit 1
-            fi
-            echo "Reusing the existing empty draft release for $TAG."
-            gh release edit "$TAG" --title "NevTune+ ${VERSION_NAME}" --notes-file "$FINAL_NOTES"
           else
             echo "Creating a new draft release for $TAG."
             gh release create "$TAG" --draft --title "NevTune+ ${VERSION_NAME}" --notes-file "$FINAL_NOTES"
           fi
 
           for apk in dist/*.apk; do
-            gh release upload "$TAG" "$apk"
+            gh release upload "$TAG" "$apk" --clobber
           done
 
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
-          gh release upload "$TAG" dist/SHA256SUMS.txt
+          gh release upload "$TAG" dist/SHA256SUMS.txt --clobber
 
           # Upload banner asset and patch notes with its GitHub CDN URL
           if [ "${BANNER_USE_ASSET:-false}" = "true" ]; then
-            gh release upload "$TAG" "dist/${BANNER_ASSET_NAME}"
+            gh release upload "$TAG" "dist/${BANNER_ASSET_NAME}" --clobber
             BANNER_CDN_URL="https://github.com/${REPO}/releases/download/${TAG}/${BANNER_ASSET_NAME}"
             {
               echo "![Release banner](${BANNER_CDN_URL})"
@@ -550,7 +564,11 @@ jobs:
             echo "Banner uploaded and release notes patched with CDN URL: $BANNER_CDN_URL"
           fi
 
-          # Leave as draft — go to GitHub Releases and click "Publish release" when ready
-          echo "✅ Draft release created: $(gh release view "$TAG" --json url -q .url)"
-          echo "Review the APKs and changelog, then publish manually from GitHub."
+          if [ "$IS_EXISTING_PUBLISHED" = "true" ]; then
+            echo "✅ Published release updated: $(gh release view "$TAG" --json url -q .url)"
+          else
+            # Leave as draft — go to GitHub Releases and click "Publish release" when ready
+            echo "✅ Draft release created: $(gh release view "$TAG" --json url -q .url)"
+            echo "Review the APKs and changelog, then publish manually from GitHub."
+          fi
           gh release view "$TAG" --json name,tagName,isDraft,url,assets
