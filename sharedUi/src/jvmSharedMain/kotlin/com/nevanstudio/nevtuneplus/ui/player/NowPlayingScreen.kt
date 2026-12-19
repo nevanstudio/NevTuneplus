@@ -875,18 +875,15 @@ fun NowPlayingScreen(
         mutableStateOf(restoredPlayerScreen == LastPlayerScreen.LYRICS)
     }
     val queueSlide = remember { mutableFloatStateOf(0f) }
-    // Expensive, song-scoped preparation is deliberately staggered. The small
-    // backdrop decode runs after the track hand-off has settled; lyrics and
-    // queue are then composed offscreen on separate beats rather than all three
-    // competing with the song change. Opening a panel early bypasses its wait.
+    // Expensive, song-scoped preparation is deliberately staggered. Only the
+    // small backdrop decode is prewarmed after the track hand-off settles;
+    // lyrics and queue contain nested SubcomposeLayouts (LazyColumn /
+    // BoxWithConstraints) and are composed only when visible so they cannot
+    // race with the outer BoxWithConstraints measure pass while offscreen.
     var playerPrewarmStage by remember(song.videoId) { mutableIntStateOf(0) }
     LaunchedEffect(song.videoId) {
         delay(600)
         playerPrewarmStage = 1 // 128px backdrop decode + CPU blur
-        delay(650)
-        playerPrewarmStage = 2 // lyrics layout
-        delay(650)
-        playerPrewarmStage = 3 // queue layout and initial scroll
     }
     // Whether the lyrics or queue list is actively mid-scroll. The player's own
     // swipe gestures — skip-by-drag and the dismiss band — are suppressed for
@@ -3353,25 +3350,21 @@ fun NowPlayingScreen(
                         // panel, and doesn't then listen for the sleeve leaving the
                         // header — which is its first frame of moving.
                         val lyricsPanelVisible = lyricsOpen && collapseDone
-                        if (lyricsPanelVisible || playerPrewarmStage >= 2) {
+                        val lyricsViewportHeight = (maxHeight - HEADER_HEIGHT).coerceAtLeast(0.dp)
+                        if (lyricsPanelVisible) {
                                 LyricsTranslationMotion(
                                     trigger = lyricsTranslation.transition,
                                     reduceMotion = lyricsTranslation.reduceMotion,
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .padding(top = HEADER_HEIGHT)
-                                        // Keep the prepared list measured but completely
-                                        // outside hit-testing/drawing until it is needed.
-                                        .offset {
-                                            if (lyricsPanelVisible) IntOffset.Zero else IntOffset(100_000, 0)
-                                        }
                                         // Arrives after the sleeve has finished collapsing
                                         // into the header rather than during — see
                                         // [collapseDone]. Fading lyrics in over a sleeve
                                         // still mid-collapse doubled the same movement in
                                         // two places on screen at once, and composing them
                                         // there was what made the collapse stutter.
-                                        .graphicsLayer { alpha = if (lyricsPanelVisible) panelFade.value else 0f },
+                                        .graphicsLayer { alpha = panelFade.value },
                                 ) { particleProgress ->
                                     LyricsPanel(
                                         lines = lyrics.orEmpty(),
@@ -3380,7 +3373,7 @@ fun NowPlayingScreen(
                                         playhead = lyricsPlayhead,
                                         looking = !lyricsUnavailable,
                                         isPlaying = isPlaying && position.advancing,
-                                        active = lyricsPanelVisible,
+                                        active = true,
                                         onSeekToLine = seekToLyric,
                                         controlsOpen = lyricsControlsOpen,
                                         onRevealControls = { lyricsControlsOpen = true },
@@ -3392,69 +3385,70 @@ fun NowPlayingScreen(
                                         picked = lyricPicker.picks,
                                         onPickLine = lyricPicker.pick,
                                         onTogglePick = lyricPicker.toggle,
+                                        viewportHeightHint = lyricsViewportHeight,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }
+                        }
 
-                            // Floated over the foot of the lyrics rather than placed in
-                            // the controls below them. In the controls it was a row of
-                            // layout like any other, and the bottom block is measured at
-                            // its natural height — so the button's 34dp came straight
-                            // off the panel above it and the lyrics lost a line. Drawn
-                            // here it costs the panel nothing and still reads as sitting
-                            // on top of the half player, because that is where it is.
-                            //
-                            // Arrives and leaves on the controls' own fade: the panel is
-                            // for reading, and a control parked over the words when
-                            // nobody asked for the controls is one more thing between
-                            // the reader and them.
-                            val translateShown = lyricsPanelVisible && lyricsControlsOpen
-                            val translateFade by animateFloatAsState(
-                                targetValue = if (translateShown) 1f else 0f,
-                                animationSpec = tween(if (translateShown) 220 else 160),
-                                label = "translateFade",
-                            )
-                            if (translateFade > 0.01f && !lyricPicker.picking) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomStart)
-                                        .graphicsLayer { alpha = translateFade },
-                                ) {
-                                    RomanizationToggleButton(
-                                        state = lyricsTranslation.romanizationState,
-                                        showingRomanization = lyricsTranslation.showingRomanization,
-                                        enabled = translateShown && !lyrics.isNullOrEmpty(),
-                                        onClick = lyricsTranslation.toggleRomanization,
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .graphicsLayer { alpha = translateFade },
-                                ) {
-                                    TranslationToggleButton(
-                                        state = lyricsTranslation.translationState,
-                                        showingTranslation = lyricsTranslation.showingTranslation,
-                                        // Not tappable on the way out: a disc at 20%
-                                        // opacity is on its way to gone, not a target.
-                                        enabled = translateShown && !lyrics.isNullOrEmpty(),
-                                        onClick = lyricsTranslation.toggleTranslation,
-                                    )
-                                }
-                            }
-                            // The bar arrives and leaves without a transition of its own:
-                            // it is an instruction over the words, and one that has to
-                            // be legible the instant it is on. Anything that animated
-                            // would be over the reader's first pick anyway.
-                            if (lyricPicker.picking) {
-                                LyricsPickBar(
-                                    shareEnabled = lyricPicker.picks.isNotEmpty() &&
-                                        !lyricPicker.overBudget,
-                                    onCancel = lyricPicker.cancel,
-                                    onShare = lyricPicker.share,
-                                    modifier = Modifier.align(Alignment.BottomCenter),
+                        // Floated over the foot of the lyrics rather than placed in
+                        // the controls below them. In the controls it was a row of
+                        // layout like any other, and the bottom block is measured at
+                        // its natural height — so the button's 34dp came straight
+                        // off the panel above it and the lyrics lost a line. Drawn
+                        // here it costs the panel nothing and still reads as sitting
+                        // on top of the half player, because that is where it is.
+                        //
+                        // Arrives and leaves on the controls' own fade: the panel is
+                        // for reading, and a control parked over the words when
+                        // nobody asked for the controls is one more thing between
+                        // the reader and them.
+                        val translateShown = lyricsPanelVisible && lyricsControlsOpen
+                        val translateFade by animateFloatAsState(
+                            targetValue = if (translateShown) 1f else 0f,
+                            animationSpec = tween(if (translateShown) 220 else 160),
+                            label = "translateFade",
+                        )
+                        if (translateFade > 0.01f && !lyricPicker.picking) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .graphicsLayer { alpha = translateFade },
+                            ) {
+                                RomanizationToggleButton(
+                                    state = lyricsTranslation.romanizationState,
+                                    showingRomanization = lyricsTranslation.showingRomanization,
+                                    enabled = translateShown && !lyrics.isNullOrEmpty(),
+                                    onClick = lyricsTranslation.toggleRomanization,
                                 )
                             }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .graphicsLayer { alpha = translateFade },
+                            ) {
+                                TranslationToggleButton(
+                                    state = lyricsTranslation.translationState,
+                                    showingTranslation = lyricsTranslation.showingTranslation,
+                                    // Not tappable on the way out: a disc at 20%
+                                    // opacity is on its way to gone, not a target.
+                                    enabled = translateShown && !lyrics.isNullOrEmpty(),
+                                    onClick = lyricsTranslation.toggleTranslation,
+                                )
+                            }
+                        }
+                        // The bar arrives and leaves without a transition of its own:
+                        // it is an instruction over the words, and one that has to
+                        // be legible the instant it is on. Anything that animated
+                        // would be over the reader's first pick anyway.
+                        if (lyricsPanelVisible && lyricPicker.picking) {
+                            LyricsPickBar(
+                                shareEnabled = lyricPicker.picks.isNotEmpty() &&
+                                    !lyricPicker.overBudget,
+                                onCancel = lyricPicker.cancel,
+                                onShare = lyricPicker.share,
+                                modifier = Modifier.align(Alignment.BottomCenter),
+                            )
                         }
 
                         // Toggles and the queue arrive after the sleeve has finished
@@ -3471,27 +3465,18 @@ fun NowPlayingScreen(
                         // for that frame was a recomposition on it.
                         val queuePanelVisible = !lyricsOpen &&
                             (queueDragging || (queueOpen && queueShowing && collapseDone))
-                        if (queuePanelVisible || playerPrewarmStage >= 3) {
+                        if (queuePanelVisible) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(top = HEADER_HEIGHT)
-                                    .offset {
-                                        if (queuePanelVisible) IntOffset.Zero else IntOffset(100_000, 0)
-                                    }
                                     .graphicsLayer {
-                                        alpha = if (!queuePanelVisible) {
-                                            0f
-                                        } else if (queueDragging) {
+                                        alpha = if (queueDragging) {
                                             ((queueSlide.floatValue - 0.45f) / 0.55f).coerceIn(0f, 1f)
                                         } else {
                                             panelFade.value
                                         }
-                                        translationY = if (queuePanelVisible) {
-                                            (1f - queueSlide.floatValue) * 26.dp.toPx()
-                                        } else {
-                                            0f
-                                        }
+                                        translationY = (1f - queueSlide.floatValue) * 26.dp.toPx()
                                     },
                             ) {
                                 InlineQueue(
