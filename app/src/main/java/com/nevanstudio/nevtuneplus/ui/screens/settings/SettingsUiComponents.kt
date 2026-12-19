@@ -13,6 +13,7 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nevanstudio.nevtuneplus.R
 import com.nevanstudio.nevtuneplus.data.settings.AppSettings
+import com.nevanstudio.nevtuneplus.ui.theme.LocalAmoledBlack
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -172,7 +174,7 @@ internal fun SettingsLargeTitle(
 }
 
 /**
- * Inset rounded card (14dp radius) using [MaterialTheme.colorScheme.surfaceContainer].
+ * Inset rounded card with an outline when AMOLED surfaces are active.
  */
 @Composable
 internal fun SettingsNavCard(
@@ -183,10 +185,15 @@ internal fun SettingsNavCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer),
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .amoledSettingsOutline(RoundedCornerShape(14.dp)),
         content = content,
     )
 }
+
+@Composable
+internal fun Modifier.amoledSettingsOutline(shape: RoundedCornerShape): Modifier =
+    if (LocalAmoledBlack.current) border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, shape) else this
 
 /**
  * 0.5dp hairline divider inset past the 30dp icon tile (14dp + 30dp + 12dp = 56dp).
@@ -253,7 +260,8 @@ internal fun SettingsNavRow(
             modifier = Modifier
                 .size(30.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                .background(if (LocalAmoledBlack.current) Color.Black else MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
+                .then(if (LocalAmoledBlack.current) Modifier.border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp)) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nevanstudio.nevtuneplus.ui.components.optimizedHazeEffect
+import com.nevanstudio.nevtuneplus.ui.theme.LocalAmoledBlack
 import com.nevanstudio.nevtuneplus.ui.utils.containSheetGestures
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.materials.HazeMaterials
@@ -211,7 +212,9 @@ fun PlayerDrawer(
                 .offset { IntOffset(0, offset.roundToInt()) }
                 .clip(DRAWER_SHAPE)
                 .then(
-                    if (reduceDynamicBlur) {
+                    if (LocalAmoledBlack.current) {
+                        Modifier.background(Color.Black)
+                    } else if (reduceDynamicBlur) {
                         Modifier.background(Color(0xFF121212))
                     } else {
                         Modifier

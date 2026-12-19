@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nevanstudio.nevtuneplus.data.settings.AppSettings
 import com.nevanstudio.nevtuneplus.ui.utils.containSheetGestures
+import com.nevanstudio.nevtuneplus.ui.theme.LocalAmoledBlack
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.materials.HazeMaterials
 
@@ -88,11 +89,13 @@ internal fun AudioPopupCard(
                 .heightIn(max = maxHeight)
                 .clip(POPUP_CARD_SHAPE)
                 .then(
-                    if (reduceDynamicBlur) {
+                    if (LocalAmoledBlack.current) {
+                        Modifier.background(Color.Black)
+                    } else if (reduceDynamicBlur) {
                         Modifier.background(Color(0xFF121212))
                     } else {
                         Modifier
-                            .optimizedHazeEffect(
+                            .amoledHazeEffect(
                                 state = hazeState,
                                 style = HazeMaterials.regular(Color(0xFF141414)),
                             )

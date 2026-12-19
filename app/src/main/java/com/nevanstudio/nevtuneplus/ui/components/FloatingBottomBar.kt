@@ -228,7 +228,7 @@ fun FloatingBottomBar(
                 } else if (useGlass) {
                     Modifier.liquidGlass(shape = pillShape, surfaceTint = glassBarTint())
                 } else {
-                    Modifier.optimizedHazeEffect(
+                    Modifier.amoledHazeEffect(
                         state = hazeState,
                         style = HazeMaterials.regular(container),
                     )

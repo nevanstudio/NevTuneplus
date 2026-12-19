@@ -443,7 +443,7 @@ private fun Modifier.artworkPageSurface(
             when {
                 useLiquidGlass -> Modifier.liquidGlass(shape)
                 reduceDynamicBlur || hazeState == null -> Modifier.background(container)
-                else -> Modifier.optimizedHazeEffect(
+                else -> Modifier.amoledHazeEffect(
                     state = hazeState,
                     style = HazeMaterials.regular(container),
                 )

@@ -386,17 +386,28 @@ fun ColorScheme.withReadableForegrounds(): ColorScheme {
 }
 
 /**
- * Applies pitch-black AMOLED surfaces while keeping subtle elevation separation for cards & dialogs.
+ * Uses pure black for all surface and container roles in AMOLED mode.
  */
 fun ColorScheme.withAmoledBlack(): ColorScheme = copy(
     background = Color.Black,
     surface = Color.Black,
-    surfaceVariant = Color(0xFF161618),
+    surfaceVariant = Color.Black,
+    surfaceTint = Color.Black,
     surfaceDim = Color.Black,
-    surfaceBright = Color(0xFF1C1C1E),
+    surfaceBright = Color.Black,
     surfaceContainerLowest = Color.Black,
-    surfaceContainerLow = Color(0xFF0A0A0C),
-    surfaceContainer = Color(0xFF121214),
-    surfaceContainerHigh = Color(0xFF1A1A1D),
-    surfaceContainerHighest = Color(0xFF222226),
+    surfaceContainerLow = Color.Black,
+    surfaceContainer = Color.Black,
+    surfaceContainerHigh = Color.Black,
+    surfaceContainerHighest = Color.Black,
+    primaryContainer = Color.Black,
+    onPrimaryContainer = if (primary.luminance() >= 0.18f) primary else Color.White,
+    secondaryContainer = Color.Black,
+    onSecondaryContainer = if (secondary.luminance() >= 0.18f) secondary else Color.White,
+    tertiaryContainer = Color.Black,
+    onTertiaryContainer = if (tertiary.luminance() >= 0.18f) tertiary else Color.White,
+    errorContainer = Color.Black,
+    onErrorContainer = if (error.luminance() >= 0.18f) error else Color.White,
+    inverseSurface = Color.Black,
+    inverseOnSurface = Color.White,
 )

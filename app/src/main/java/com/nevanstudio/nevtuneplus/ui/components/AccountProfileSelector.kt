@@ -90,7 +90,7 @@ fun AccountProfileSelector(
                     if (reduceDynamicBlur) {
                         Modifier.background(MaterialTheme.colorScheme.surface)
                     } else {
-                        Modifier.optimizedHazeEffect(
+                        Modifier.amoledHazeEffect(
                             state = hazeState,
                             style = HazeMaterials.thin(MaterialTheme.colorScheme.surface),
                         )

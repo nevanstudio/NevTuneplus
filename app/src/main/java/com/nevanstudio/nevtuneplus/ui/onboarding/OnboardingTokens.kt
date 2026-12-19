@@ -26,7 +26,7 @@ import com.nevanstudio.nevtuneplus.data.settings.AppSettings
 internal object OnboardingColors {
     val Green = Color(0xFF2FAD1F)
     val Black = Color(0xFF000000)
-    val Surface = Color(0xFF1E1E22)
+    val Surface = Color.Black
     val Line = Color(0xFF3A3A3C)
     val GrayText = Color(0xFF8E8E93)
     val White = Color(0xFFFFFFFF)

@@ -41,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.nevanstudio.nevtuneplus.ui.theme.LocalAmoledBlack
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -301,7 +302,7 @@ private fun Stage(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF17171A))
+            .background(if (LocalAmoledBlack.current) Color.Black else Color(0xFF17171A))
             .pointerInput(Unit) {
                 detectTapGestures(
                     onPress = {

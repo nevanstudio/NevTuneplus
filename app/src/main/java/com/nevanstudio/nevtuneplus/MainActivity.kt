@@ -312,7 +312,7 @@ import com.nevanstudio.nevtuneplus.ui.components.TopBarDownloadButton
 import com.nevanstudio.nevtuneplus.ui.components.ProgressiveScrollEdgeBlur
 import com.nevanstudio.nevtuneplus.ui.components.TopFadeBlur
 import com.nevanstudio.nevtuneplus.ui.components.ScrollBlurEdge
-import com.nevanstudio.nevtuneplus.ui.components.optimizedHazeEffect
+import com.nevanstudio.nevtuneplus.ui.components.amoledHazeEffect
 import com.nevanstudio.nevtuneplus.ui.components.TopBarContentGap
 import com.nevanstudio.nevtuneplus.ui.components.TopBarContentHeight
 import com.nevanstudio.nevtuneplus.ui.components.topBarHeight
@@ -6596,7 +6596,7 @@ private fun FrostedMenuPanel(
                     if (reduceDynamicBlur) {
                         Modifier.background(MaterialTheme.colorScheme.surface)
                     } else {
-                        Modifier.optimizedHazeEffect(
+                        Modifier.amoledHazeEffect(
                             state = hazeState,
                             style = HazeMaterials.thin(MaterialTheme.colorScheme.surface),
                         )

@@ -411,7 +411,7 @@ object AppSettings {
 
     val playbackSpeed = MutableStateFlow(1.0f)
     val themeMode = MutableStateFlow(ThemeMode.DARK)
-    val amoledTheme = MutableStateFlow(false)
+    val amoledTheme = MutableStateFlow(true)
     val useDynamicColors = MutableStateFlow(false)
     val colorSource = MutableStateFlow(ThemeColorSource.CUSTOM)
     val customColorScheme = MutableStateFlow("Default")
@@ -986,7 +986,7 @@ object AppSettings {
         themeMode.value = runCatching {
             ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: "DARK")
         }.getOrDefault(ThemeMode.DARK)
-        amoledTheme.value = prefs.getBoolean(KEY_AMOLED_THEME, false)
+        amoledTheme.value = prefs.getBoolean(KEY_AMOLED_THEME, true)
         useDynamicColors.value = prefs.getBoolean(KEY_USE_DYNAMIC_COLORS, false)
         colorSource.value = runCatching {
             ThemeColorSource.valueOf(

@@ -6,10 +6,25 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ThemeIntegrationTest {
+
+    @Test
+    fun amoledUsesPureBlackForEverySurface() {
+        for (preset in ThemeColorPresets) {
+            val scheme = getCustomColorScheme(preset.id, darkTheme = true).withAmoledBlack()
+            val surfaces = listOf(scheme.background, scheme.surface, scheme.surfaceVariant,
+                scheme.surfaceDim, scheme.surfaceBright, scheme.surfaceContainerLowest,
+                scheme.surfaceContainerLow, scheme.surfaceContainer, scheme.surfaceContainerHigh,
+                scheme.surfaceContainerHighest, scheme.primaryContainer, scheme.secondaryContainer,
+                scheme.tertiaryContainer, scheme.errorContainer, scheme.inverseSurface, scheme.surfaceTint)
+            surfaces.forEach { assertEquals("${preset.id} surface", Color.Black, it) }
+            assertTrue(contrastRatio(scheme.onPrimaryContainer, Color.Black) >= 4.5f)
+        }
+    }
 
     @Test
     fun albumArtSchemeAdaptsContainersAndSecondaryTextEvenWithoutExactMode() {

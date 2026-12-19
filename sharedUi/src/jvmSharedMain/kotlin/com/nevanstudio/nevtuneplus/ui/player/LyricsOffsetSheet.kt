@@ -4,6 +4,7 @@ package com.nevanstudio.nevtuneplus.ui.player
 
 import androidx.compose.animation.AnimatedVisibility
 import com.nevanstudio.nevtuneplus.ui.motion.MotionTokens
+import com.nevanstudio.nevtuneplus.ui.theme.LocalAmoledBlack
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -121,7 +122,9 @@ internal fun LyricsOffsetSheet(
                     .offset { IntOffset(0, drawerOffset.roundToInt()) }
                     .clip(DrawerShape)
                     .then(
-                        if (reduceDynamicBlur) {
+                        if (LocalAmoledBlack.current) {
+                            Modifier.background(Color.Black)
+                        } else if (reduceDynamicBlur) {
                             Modifier.background(Color(0xFF121212))
                         } else {
                             Modifier

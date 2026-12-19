@@ -189,6 +189,7 @@ fun NevTunePlusTheme(
     }
 
     CompositionLocalProvider(
+        LocalAmoledBlack provides (effectiveAmoled && darkTheme),
         LocalExtendedColors provides extendedColors,
         LocalContentColor provides colorScheme.onSurface,
         LocalDensity provides Density(
