@@ -312,7 +312,7 @@ fun FloatingBottomBar(
             } else {
                 if (scheme.primary.luminance() <= 0.55f) scheme.primary else glassTint
             }
-            val glassUnselectedTint = lerp(glassTint.copy(alpha = 0.68f), scheme.onSurfaceVariant, 0.45f)
+            val glassUnselectedTint = lerp(glassTint, scheme.onSurfaceVariant, 0.25f)
             val adaptiveSelected = if (useGlass) glassSelectedTint else null
             val adaptiveUnselected = if (useGlass) glassUnselectedTint else null
             tabs.forEachIndexed { index, tab ->

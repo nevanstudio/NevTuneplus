@@ -77,7 +77,7 @@ data class TvColorPalette(
     // Whether the canvas picks up a tint from the playing song's artwork
     val tintsCanvas: Boolean = true,
     // Accent used for now-playing indicators, equalizer bars, and play buttons
-    val playingAccent: Color = Color(0xFFFA2D48),
+    val playingAccent: Color = Color(0xFF30D158),
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -85,8 +85,8 @@ data class TvColorPalette(
 // ─────────────────────────────────────────────────────────────────────────────
 
 val TvDarkPalette = TvColorPalette(
-    accentRed = Color(0xFFFFFFFF),
-    accentRedGlow = Color(0x66FFFFFF),
+    accentRed = Color(0xFF30D158),
+    accentRedGlow = Color(0x6630D158),
     accentPink = Color(0xFFE5E5EA),
     accentPurple = Color(0xFFD1D1D6),
     accentBlue = Color(0xFF0A84FF),
@@ -99,8 +99,8 @@ val TvDarkPalette = TvColorPalette(
     surfaceSelected = Color(0xFF38151D),
 
     textPrimary = Color(0xFFFFFFFF),
-    textSecondary = Color(0xFFA0A0AB),
-    textMuted = Color(0xFF6E6E7A),
+    textSecondary = Color(0xFFB8B8C2),
+    textMuted = Color(0xFF9A9AA6),
 
     borderSubtle = Color(0xFF282834),
     borderFocused = Color(0xFFFFFFFF),
@@ -126,8 +126,8 @@ val TvDarkPalette = TvColorPalette(
 // ─────────────────────────────────────────────────────────────────────────────
 
 val TvOledPalette = TvColorPalette(
-    accentRed = Color(0xFFFFFFFF),
-    accentRedGlow = Color(0x66FFFFFF),
+    accentRed = Color(0xFF30D158),
+    accentRedGlow = Color(0x6630D158),
     accentPink = Color(0xFFE5E5EA),
     accentPurple = Color(0xFFD1D1D6),
     accentBlue = Color(0xFF0A84FF),
@@ -140,8 +140,8 @@ val TvOledPalette = TvColorPalette(
     surfaceSelected = Color(0xFF202020),
 
     textPrimary = Color(0xFFFFFFFF),
-    textSecondary = Color(0xFFA5A5B0),
-    textMuted = Color(0xFF666670),
+    textSecondary = Color(0xFFB8B8C2),
+    textMuted = Color(0xFF9A9AA6),
 
     borderSubtle = Color(0xFF1A1A1A),
     borderFocused = Color(0xFFFFFFFF),
@@ -175,6 +175,7 @@ val TvMidnightPalette = TvColorPalette(
     accentPink = Color(0xFF5E5CE6),
     accentPurple = Color(0xFFBF5AF2),
     accentBlue = Color(0xFF64D2FF),
+    playingAccent = Color(0xFF0A84FF),
 
     background = Color(0xFF070B14),
     backgroundElevated = Color(0xFF0D1424),
@@ -184,8 +185,8 @@ val TvMidnightPalette = TvColorPalette(
     surfaceSelected = Color(0xFF172B4D),
 
     textPrimary = Color(0xFFFFFFFF),
-    textSecondary = Color(0xFFA0B0CB),
-    textMuted = Color(0xFF657595),
+    textSecondary = Color(0xFFB8C5DD),
+    textMuted = Color(0xFF9AAAC6),
 
     borderSubtle = Color(0xFF1E2E50),
     borderFocused = Color(0xFFFFFFFF),
@@ -431,21 +432,21 @@ fun createTvTypography(palette: TvColorPalette): Typography = Typography(
     ),
     bodyLarge = TextStyle(
         fontFamily = TvSFProDisplay,
-        fontWeight = FontWeight.W400,
+        fontWeight = FontWeight.W500,
         fontSize = 14.sp,
         lineHeight = 20.sp,
         color = palette.textPrimary,
     ),
     bodyMedium = TextStyle(
         fontFamily = TvSFProDisplay,
-        fontWeight = FontWeight.W400,
+        fontWeight = FontWeight.W500,
         fontSize = 12.sp,
         lineHeight = 17.sp,
         color = palette.textSecondary,
     ),
     bodySmall = TextStyle(
         fontFamily = TvSFProDisplay,
-        fontWeight = FontWeight.W400,
+        fontWeight = FontWeight.W500,
         fontSize = 11.sp,
         lineHeight = 14.sp,
         color = palette.textMuted,
@@ -549,7 +550,7 @@ data class TvAccentOption(
 
 /** Monochrome white (the original default), Album Art, + all curated phone presets. */
 val TvAccentOptions: List<TvAccentOption> = buildList {
-    add(TvAccentOption("white", "White (Default)", Color.White))
+    add(TvAccentOption("white", "White", Color.White))
     add(TvAccentOption("album_art", "Album Art", Color(0xFFFA2D48)))
     ThemeColorPresets.forEach { preset ->
         add(TvAccentOption(preset.id, preset.displayName, preset.primaryColor))
@@ -562,7 +563,12 @@ val TvAccentOptions: List<TvAccentOption> = buildList {
  * text, gradients and canvas untouched.
  */
 private fun TvColorPalette.withAccent(presetId: String, albumSeedArgb: Int?): TvColorPalette {
-    if (presetId == "white" || presetId.isBlank()) return this
+    if (presetId == "white") return copy(
+        accentRed = Color.White,
+        accentRedGlow = Color.White.copy(alpha = 0.40f),
+        playingAccent = Color.White,
+    )
+    if (presetId.isBlank()) return this
     if (presetId == "album_art") {
         val seed = albumSeedArgb?.let { Color(it) } ?: return this
         return copy(
@@ -607,8 +613,8 @@ fun NevTunePlusTvTheme(
         basePalette.withAccent(tvAccentId, albumSeedArgb)
     }
 
-    val onPrimaryColor = if (palette.accentRed.luminance() > 0.5f) Color.Black else Color.White
-    val onSecondaryColor = if (palette.accentPink.luminance() > 0.5f) Color.Black else Color.White
+    val onPrimaryColor = if (palette.accentRed.luminance() > 0.179f) Color.Black else Color.White
+    val onSecondaryColor = if (palette.accentPink.luminance() > 0.179f) Color.Black else Color.White
 
     val colorScheme = darkColorScheme(
         primary = palette.accentRed,

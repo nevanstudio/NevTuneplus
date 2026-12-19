@@ -42,6 +42,22 @@ class ThemeIntegrationTest {
         }
     }
 
+    @Test
+    fun strengthenedForegroundsRemainReadableAcrossSurfaceLevels() {
+        for (preset in ThemeColorPresets) {
+            for (dark in listOf(false, true)) {
+                val scheme = getCustomColorScheme(preset.id, dark).withReadableForegrounds()
+                val surfaces = listOf(scheme.surface, scheme.surfaceVariant, scheme.surfaceContainerLow,
+                    scheme.surfaceContainer, scheme.surfaceContainerHigh, scheme.surfaceContainerHighest,
+                    scheme.surfaceBright, scheme.surfaceDim)
+                for (surface in surfaces) {
+                    assertTrue("${preset.id} secondary text on $surface", contrastRatio(scheme.onSurfaceVariant, surface) >= 5.5f)
+                    assertTrue("${preset.id} outline on $surface", contrastRatio(scheme.outline, surface) >= 3f)
+                }
+            }
+        }
+    }
+
     private fun contrastRatio(foreground: Color, background: Color): Float {
         val l1 = foreground.luminance()
         val l2 = background.luminance()

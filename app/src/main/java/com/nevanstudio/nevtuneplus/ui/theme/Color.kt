@@ -7,12 +7,16 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import com.google.android.material.color.utilities.Hct
 
 // Apple Music's signature red — kept for specific legacy references where needed.
 val AccentRed = Color(0xFFFA2D48)
+
+private val NevTuneGreenDark = Color(0xFF30D158)
+private val NevTuneGreenLight = Color(0xFF147D36)
 
 // Semantic status colors
 val SuccessLight = Color(0xFF2E7D32)
@@ -32,12 +36,12 @@ val OnWarningDark = Color(0xFF331B00)
  * Every M3 role is explicitly assigned so no baseline Material purple leaks through.
  */
 val DefaultDarkColorScheme: ColorScheme = darkColorScheme(
-    primary = Color.White,
-    onPrimary = Color.Black,
-    primaryContainer = Color(0xFF26262A),
-    onPrimaryContainer = Color.White,
-    secondary = Color(0xFFD1D1D6),
-    onSecondary = Color(0xFF141416),
+    primary = NevTuneGreenDark,
+    onPrimary = Color(0xFF06240E),
+    primaryContainer = Color(0xFF143520),
+    onPrimaryContainer = NevTuneGreenDark,
+    secondary = NevTuneGreenDark,
+    onSecondary = Color(0xFF06240E),
     secondaryContainer = Color(0xFF232327),
     onSecondaryContainer = Color(0xFFE5E5EA),
     tertiary = Color(0xFFAEAEB2),
@@ -53,10 +57,10 @@ val DefaultDarkColorScheme: ColorScheme = darkColorScheme(
     surface = Color(0xFF0D0D0F),
     onSurface = Color.White,
     surfaceVariant = Color(0xFF1C1C1E),
-    onSurfaceVariant = Color(0xFF8E8E93),
-    surfaceTint = Color.White,
-    outline = Color(0xFF2C2C2E),
-    outlineVariant = Color(0xFF232326),
+    onSurfaceVariant = Color(0xFFB8B8C2),
+    surfaceTint = NevTuneGreenDark,
+    outline = Color(0xFF777780),
+    outlineVariant = Color(0xFF38383F),
     scrim = Color.Black,
     inverseSurface = Color(0xFFF2F2F7),
     inverseOnSurface = Color(0xFF141416),
@@ -75,11 +79,11 @@ val DefaultDarkColorScheme: ColorScheme = darkColorScheme(
  * Every M3 role is explicitly assigned so no baseline Material purple leaks through.
  */
 val DefaultLightColorScheme: ColorScheme = lightColorScheme(
-    primary = Color.Black,
+    primary = NevTuneGreenLight,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE5E5EA),
-    onPrimaryContainer = Color.Black,
-    secondary = Color(0xFF3A3A3C),
+    primaryContainer = Color(0xFFD1F5D8),
+    onPrimaryContainer = Color(0xFF073B16),
+    secondary = NevTuneGreenLight,
     onSecondary = Color.White,
     secondaryContainer = Color(0xFFEAEAF0),
     onSecondaryContainer = Color(0xFF1C1C1E),
@@ -96,10 +100,10 @@ val DefaultLightColorScheme: ColorScheme = lightColorScheme(
     surface = Color(0xFFF7F7F9),
     onSurface = Color.Black,
     surfaceVariant = Color(0xFFF2F2F7),
-    onSurfaceVariant = Color(0xFF6E6E73),
-    surfaceTint = Color.Black,
-    outline = Color(0xFFE5E5EA),
-    outlineVariant = Color(0xFFD1D1D6),
+    onSurfaceVariant = Color(0xFF494950),
+    surfaceTint = NevTuneGreenLight,
+    outline = Color(0xFF777780),
+    outlineVariant = Color(0xFFCACAD2),
     scrim = Color.Black,
     inverseSurface = Color(0xFF1C1C1E),
     inverseOnSurface = Color.White,
@@ -130,12 +134,12 @@ data class ColorSchemePreset(
 val ThemeColorPresets: List<ColorSchemePreset> = listOf(
     ColorSchemePreset(
         id = "Default",
-        displayName = "NevTune+ Mono",
-        description = "Signature high-contrast monochrome",
-        primaryColor = Color(0xFF1C1C1E),
-        secondaryColor = Color(0xFF636366),
-        tertiaryColor = Color(0xFFAEAEB2),
-        style = DynamicPaletteStyle.MONOCHROME,
+        displayName = "NevTune+ Green",
+        description = "High-contrast green accents",
+        primaryColor = NevTuneGreenDark,
+        secondaryColor = NevTuneGreenDark,
+        tertiaryColor = Color(0xFF66DDA3),
+        style = DynamicPaletteStyle.VIBRANT,
     ),
     ColorSchemePreset(
         id = "NevTuneGreen",
@@ -353,7 +357,33 @@ private fun buildSchemeFromTriplet(
 }
 
 private fun contrastContentFor(background: Color): Color =
-    if (background.luminance() > 0.45f) Color.Black else Color.White
+    if (background.luminance() > 0.179f) Color.Black else Color.White
+
+/** Keeps secondary labels and icons legible on every surface, including dynamic palettes. */
+fun ColorScheme.withReadableForegrounds(): ColorScheme {
+    val surfaces = listOf(surface, surfaceVariant, surfaceContainerLow, surfaceContainer,
+        surfaceContainerHigh, surfaceContainerHighest, surfaceBright, surfaceDim)
+    fun minimumContrast(foreground: Color): Float = surfaces.minOf { background ->
+        val a = foreground.luminance()
+        val b = background.luminance()
+        (maxOf(a, b) + 0.05f) / (minOf(a, b) + 0.05f)
+    }
+    fun strengthen(foreground: Color, target: Float): Color {
+        if (minimumContrast(foreground) >= target) return foreground
+        val endpoint = listOf(onSurface, Color.Black, Color.White).maxBy { minimumContrast(it) }
+        var low = 0f
+        var high = 1f
+        repeat(12) {
+            val middle = (low + high) / 2f
+            if (minimumContrast(lerp(foreground, endpoint, middle)) >= target) high = middle else low = middle
+        }
+        return lerp(foreground, endpoint, high)
+    }
+    return copy(
+        onSurfaceVariant = strengthen(onSurfaceVariant, 5.5f),
+        outline = strengthen(outline, 3f),
+    )
+}
 
 /**
  * Applies pitch-black AMOLED surfaces while keeping subtle elevation separation for cards & dialogs.

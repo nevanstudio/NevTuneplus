@@ -44,7 +44,7 @@ data class WearAccentPreset(
     val color: Color,
 )
 
-val DefaultWearAccent = Color(0xFFFA2D48)
+val DefaultWearAccent = Color(0xFF30D158)
 
 val WearAccentPresets: List<WearAccentPreset> = listOf(
     WearAccentPreset("default", "Default", DefaultWearAccent),
@@ -74,17 +74,17 @@ val AccentRed: Color
     get() = LocalWearAccent.current
 
 /** Secondary text on the mesh and on black: the phone's onSurfaceVariant. */
-val Secondary = Color(0xFF8E8E93)
+val Secondary = Color(0xFFB8B8C2)
 
 /** Grouped cells on black, iOS's secondarySystemBackground in dark. */
 val Cell = Color(0xFF1C1C1E)
 
 object WearType {
     val title = TextStyle(fontFamily = SFPro, fontWeight = FontWeight.W600, fontSize = 15.sp, letterSpacing = (-0.2).sp)
-    val subtitle = TextStyle(fontFamily = SFPro, fontWeight = FontWeight.W400, fontSize = 13.sp, letterSpacing = (-0.1).sp)
+    val subtitle = TextStyle(fontFamily = SFPro, fontWeight = FontWeight.W500, fontSize = 13.sp, letterSpacing = (-0.1).sp)
     val header = TextStyle(fontFamily = SFPro, fontWeight = FontWeight.W700, fontSize = 17.sp, letterSpacing = (-0.3).sp)
     val row = TextStyle(fontFamily = SFPro, fontWeight = FontWeight.W500, fontSize = 14.sp, letterSpacing = (-0.15).sp)
-    val rowSub = TextStyle(fontFamily = SFPro, fontWeight = FontWeight.W400, fontSize = 12.sp)
+    val rowSub = TextStyle(fontFamily = SFPro, fontWeight = FontWeight.W500, fontSize = 12.sp)
     val button = TextStyle(fontFamily = SFPro, fontWeight = FontWeight.W600, fontSize = 14.sp)
     val caption = TextStyle(fontFamily = SFPro, fontWeight = FontWeight.W500, fontSize = 11.sp, letterSpacing = 0.2.sp)
 }
@@ -113,8 +113,8 @@ fun NevTunePlusWearTheme(
         }
     }
 
-    val primaryColor = if (presetId == "default" || presetId.isBlank()) Color.White else accentColor
-    val onPrimaryColor = if (primaryColor.luminance() > 0.5f) Color.Black else Color.White
+    val primaryColor = accentColor
+    val onPrimaryColor = if (primaryColor.luminance() > 0.179f) Color.Black else Color.White
     val backgroundColor = if (oledBlack) Color.Black else Color(0xFF0D0D0F)
     val surfaceContainerColor = if (oledBlack) Cell else Color(0xFF222226)
 
@@ -124,7 +124,7 @@ fun NevTunePlusWearTheme(
                 primary = primaryColor,
                 onPrimary = onPrimaryColor,
                 secondary = accentColor,
-                onSecondary = if (accentColor.luminance() > 0.5f) Color.Black else Color.White,
+                onSecondary = if (accentColor.luminance() > 0.179f) Color.Black else Color.White,
                 background = backgroundColor,
                 onBackground = Color.White,
                 onSurface = Color.White,
