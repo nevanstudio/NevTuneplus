@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
  */
 object NevTunePlusIcons {
 
-    private const val STROKE = 2.2f
+    private const val STROKE = 2.5f
     private val stroke = SolidColor(Color.Black)
 
     /** Compact list and quotation-bubble shapes used by the player controls. */

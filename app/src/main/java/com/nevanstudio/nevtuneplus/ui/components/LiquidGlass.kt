@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nevanstudio.nevtuneplus.data.settings.AppSettings
+import com.nevanstudio.nevtuneplus.ui.theme.LocalAmoledBlack
 import com.nevanstudio.nevtuneplus.ui.components.backdrop.Backdrop
 import com.nevanstudio.nevtuneplus.ui.components.backdrop.backdrops.LayerBackdrop
 import com.nevanstudio.nevtuneplus.ui.components.backdrop.drawBackdrop
@@ -139,7 +140,8 @@ fun glassIndicatorColor(): Color =
  */
 @Composable
 fun glassBarTint(): Color? =
-    if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) null else Color.White.copy(alpha = DARK_BAR_OPACITY)
+    if (LocalAmoledBlack.current) Color.Black
+    else if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) null else Color.White.copy(alpha = DARK_BAR_OPACITY)
 
 /** How white the nav bar's glass is in dark theme — see [glassBarTint]. */
 private const val DARK_BAR_OPACITY = 0.09f
@@ -160,6 +162,9 @@ fun Modifier.lightweightLiquidGlass(
     shape: CornerBasedShape,
     fallbackColor: Color,
 ): Modifier {
+    if (LocalAmoledBlack.current) {
+        return clip(shape).background(Color.Black).border(GLASS_EDGE_WIDTH, glassEdgeColor(), shape)
+    }
     val useGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
     val glassTint = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
         Color(0xFFFAFAFA)
@@ -229,6 +234,9 @@ fun Modifier.liquidGlass(
     /** Drawn over the glass in place of the theme's default tint, when set. */
     surfaceTint: Color? = null,
 ): Modifier {
+    if (LocalAmoledBlack.current) {
+        return background(Color.Black, shape).border(GLASS_EDGE_WIDTH, glassEdgeColor(), shape)
+    }
     if (!isGlassSupported()) return this
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     if (reduceDynamicBlur) {

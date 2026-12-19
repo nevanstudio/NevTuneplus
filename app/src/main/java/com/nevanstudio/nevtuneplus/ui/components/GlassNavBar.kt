@@ -118,7 +118,7 @@ fun GlassNavBar(
     } else {
         if (scheme.primary.luminance() <= 0.55f) scheme.primary else contentColor
     }
-    val unselectedColor = lerp(contentColor.copy(alpha = 0.68f), scheme.onSurfaceVariant, 0.45f)
+    val unselectedColor = lerp(contentColor, scheme.onSurfaceVariant, 0.25f)
     val haptics = rememberHaptics()
 
     // The tab content lambdas below are captured once per contentKey and held

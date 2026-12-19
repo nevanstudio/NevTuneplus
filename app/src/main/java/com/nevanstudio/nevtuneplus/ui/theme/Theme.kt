@@ -63,8 +63,12 @@ private val AudifyTypography = Typography(
     headlineMedium = TextStyle(fontWeight = FontWeight.W700, fontSize = 22.sp, letterSpacing = (-0.4).sp),
     titleLarge = TextStyle(fontWeight = FontWeight.W700, fontSize = 20.sp, letterSpacing = (-0.3).sp),
     titleMedium = TextStyle(fontWeight = FontWeight.W600, fontSize = 16.sp, letterSpacing = (-0.2).sp),
-    bodyLarge = TextStyle(fontWeight = FontWeight.W400, fontSize = 16.sp),
-    bodyMedium = TextStyle(fontWeight = FontWeight.W400, fontSize = 14.sp),
+    headlineSmall = TextStyle(fontWeight = FontWeight.W700, fontSize = 20.sp),
+    titleSmall = TextStyle(fontWeight = FontWeight.W600, fontSize = 14.sp),
+    bodyLarge = TextStyle(fontWeight = FontWeight.W500, fontSize = 16.sp),
+    bodyMedium = TextStyle(fontWeight = FontWeight.W500, fontSize = 14.sp),
+    bodySmall = TextStyle(fontWeight = FontWeight.W500, fontSize = 12.sp),
+    labelLarge = TextStyle(fontWeight = FontWeight.W700, fontSize = 14.sp),
     labelMedium = TextStyle(fontWeight = FontWeight.W600, fontSize = 12.sp),
     labelSmall = TextStyle(fontWeight = FontWeight.W600, fontSize = 11.sp),
 )
@@ -157,7 +161,8 @@ fun NevTunePlusTheme(
                 getCustomColorScheme(effectiveScheme, darkTheme)
             }
         }
-        if (effectiveAmoled && darkTheme) baseScheme.withAmoledBlack() else baseScheme
+        val surfaces = if (effectiveAmoled && darkTheme) baseScheme.withAmoledBlack() else baseScheme
+        surfaces.withReadableForegrounds()
     }
 
     val extendedColors = remember(darkTheme, colorScheme.primary, colorScheme.onPrimary) {
@@ -184,6 +189,7 @@ fun NevTunePlusTheme(
     }
 
     CompositionLocalProvider(
+        LocalAmoledBlack provides (effectiveAmoled && darkTheme),
         LocalExtendedColors provides extendedColors,
         LocalContentColor provides colorScheme.onSurface,
         LocalDensity provides Density(

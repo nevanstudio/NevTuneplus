@@ -192,7 +192,7 @@ fun TopBarBlur(
         modifier = modifier
             .fillMaxWidth()
             .height(topBarHeight())
-            .optimizedHazeEffect(
+            .amoledHazeEffect(
                 state = hazeState,
                 style = HazeMaterials.regular(MaterialTheme.colorScheme.surface),
             ),

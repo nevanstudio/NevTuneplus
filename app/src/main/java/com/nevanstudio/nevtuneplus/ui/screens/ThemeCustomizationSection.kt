@@ -125,7 +125,7 @@ internal fun AmoledBlackSettingRow(
         icon = Icons.Rounded.Contrast,
         title = "AMOLED Pitch Black",
         subtitle = if (darkCapable) {
-            "Pure #000000 background & surfaces with subtle card separation"
+            "Pure #000000 backgrounds, cards and surfaces"
         } else {
             "Switch Theme Mode to Dark or System (at night) to use AMOLED black"
         },

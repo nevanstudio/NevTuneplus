@@ -39,7 +39,7 @@ object TvSettings {
     val tvUiScale = MutableStateFlow(1.0f)
 
     /** Accent colour preset for the TV palette. "white" = default monochrome, any other ID references a ThemeColorPresets entry. */
-    val tvAccentPreset = MutableStateFlow("white")
+    val tvAccentPreset = MutableStateFlow("Default")
 
     fun init(preferences: SharedPreferences, context: Context? = null) {
         prefs = preferences
@@ -55,7 +55,7 @@ object TvSettings {
         tvSetupVersionCompleted.value = prefs.getInt(KEY_TV_SETUP_VERSION, 0)
         tvUiScale.value = prefs.getFloat(KEY_TV_UI_SCALE, 1.0f).coerceIn(0.8f, 1.4f)
         tvLiteMode.value = prefs.getString(KEY_TV_LITE_MODE, "auto") ?: "auto"
-        tvAccentPreset.value = prefs.getString(KEY_TV_ACCENT_PRESET, "white") ?: "white"
+        tvAccentPreset.value = prefs.getString(KEY_TV_ACCENT_PRESET, "Default") ?: "Default"
 
         val isLowRam = context?.let { com.nevanstudio.nevtuneplus.ui.tv.DeviceType.isLowRam(it) } ?: false
         val defaultGlass = !isLowRam

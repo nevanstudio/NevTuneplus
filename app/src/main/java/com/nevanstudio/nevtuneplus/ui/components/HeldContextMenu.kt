@@ -170,7 +170,7 @@ fun <T : Any> HeldContextMenu(
                         if (reduceDynamicBlur) {
                             Modifier
                         } else {
-                            Modifier.optimizedHazeEffect(
+                            Modifier.amoledHazeEffect(
                                 state = hazeState,
                                 style = HazeMaterials.ultraThin(MaterialTheme.colorScheme.background).then {
                                     alpha(backdropAlpha())

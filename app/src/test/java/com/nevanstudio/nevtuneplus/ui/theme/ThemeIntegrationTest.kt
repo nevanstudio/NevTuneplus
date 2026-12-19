@@ -6,10 +6,25 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ThemeIntegrationTest {
+
+    @Test
+    fun amoledUsesPureBlackForEverySurface() {
+        for (preset in ThemeColorPresets) {
+            val scheme = getCustomColorScheme(preset.id, darkTheme = true).withAmoledBlack()
+            val surfaces = listOf(scheme.background, scheme.surface, scheme.surfaceVariant,
+                scheme.surfaceDim, scheme.surfaceBright, scheme.surfaceContainerLowest,
+                scheme.surfaceContainerLow, scheme.surfaceContainer, scheme.surfaceContainerHigh,
+                scheme.surfaceContainerHighest, scheme.primaryContainer, scheme.secondaryContainer,
+                scheme.tertiaryContainer, scheme.errorContainer, scheme.inverseSurface, scheme.surfaceTint)
+            surfaces.forEach { assertEquals("${preset.id} surface", Color.Black, it) }
+            assertTrue(contrastRatio(scheme.onPrimaryContainer, Color.Black) >= 4.5f)
+        }
+    }
 
     @Test
     fun albumArtSchemeAdaptsContainersAndSecondaryTextEvenWithoutExactMode() {
@@ -38,6 +53,22 @@ class ThemeIntegrationTest {
                 assertTrue("${preset.id} (dark=$dark) onSurface contrast too low: $onSurfaceContrast", onSurfaceContrast >= 7.0f)
                 assertTrue("${preset.id} (dark=$dark) onContainer contrast too low: $onContainerContrast", onContainerContrast >= 6.0f)
                 assertTrue("${preset.id} (dark=$dark) onSurfaceVariant contrast too low: $secondaryContrast", secondaryContrast >= 4.0f)
+            }
+        }
+    }
+
+    @Test
+    fun strengthenedForegroundsRemainReadableAcrossSurfaceLevels() {
+        for (preset in ThemeColorPresets) {
+            for (dark in listOf(false, true)) {
+                val scheme = getCustomColorScheme(preset.id, dark).withReadableForegrounds()
+                val surfaces = listOf(scheme.surface, scheme.surfaceVariant, scheme.surfaceContainerLow,
+                    scheme.surfaceContainer, scheme.surfaceContainerHigh, scheme.surfaceContainerHighest,
+                    scheme.surfaceBright, scheme.surfaceDim)
+                for (surface in surfaces) {
+                    assertTrue("${preset.id} secondary text on $surface", contrastRatio(scheme.onSurfaceVariant, surface) >= 5.5f)
+                    assertTrue("${preset.id} outline on $surface", contrastRatio(scheme.outline, surface) >= 3f)
+                }
             }
         }
     }

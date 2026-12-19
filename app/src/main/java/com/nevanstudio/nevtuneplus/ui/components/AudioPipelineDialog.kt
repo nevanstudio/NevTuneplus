@@ -678,7 +678,7 @@ private fun DrawScope.drawSignalFlow(
 
         // A. Dark Backing Base (Seamless with card, guarantees zero bleed into icon interior)
         drawCircle(
-            color = Color(0xFF131315),
+            color = Color.Black,
             radius = nodeRadius,
             center = stageCenter,
         )
