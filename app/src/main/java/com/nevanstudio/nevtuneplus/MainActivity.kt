@@ -70,9 +70,9 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -80,7 +80,6 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Upgrade
 import com.nevanstudio.nevtuneplus.data.listentogether.ServerConnectionState
@@ -191,7 +190,6 @@ import com.nevanstudio.nevtuneplus.ui.animation.LocalArtworkTransition
 import com.nevanstudio.nevtuneplus.ui.components.AccountProfileSelector
 import com.nevanstudio.nevtuneplus.ui.navigation.AppDestination
 import com.nevanstudio.nevtuneplus.ui.navigation.AppRoute
-import com.nevanstudio.nevtuneplus.ui.navigation.SettingsSection
 import com.nevanstudio.nevtuneplus.ui.navigation.isSettingsFlowRoute
 import com.nevanstudio.nevtuneplus.ui.motion.MotionTokens
 import com.nevanstudio.nevtuneplus.ui.components.SpotifyImportAlert
@@ -1679,7 +1677,7 @@ private fun NevTunePlusApp(
                 }.getOrDefault(false)
             }
         }
-        if (player.song?.videoId == song.videoId) {
+        if (player.song.videoId == song.videoId) {
             hasAlternateVersion = exists
         }
     }
@@ -3309,7 +3307,7 @@ private fun NevTunePlusApp(
                                 signedIn = signedIn,
                                 account = account,
                                 version = appVersion,
-                                settingsEntryId = (destination as? AppDestination.Route)?.entry?.id,
+                                settingsEntryId = destination.entry.id,
                                 onBack = guardedBack,
                                 onSignIn = { webSession = WebSessionMode.SIGN_IN },
                                 onNavigate = guardedNavigate,
@@ -3318,7 +3316,7 @@ private fun NevTunePlusApp(
                         } else if (pageRoute == AppRoute.SettingsAdvanced) {
                             SettingsAdvancedScreen(
                                 version = appVersion,
-                                settingsEntryId = (destination as? AppDestination.Route)?.entry?.id,
+                                settingsEntryId = destination.entry.id,
                                 onBack = guardedBack,
                                 onNavigate = guardedNavigate,
                                 forceSkipEntrance = isPreview,
@@ -3327,7 +3325,7 @@ private fun NevTunePlusApp(
                             val section = pageRoute.section
                             val settingsLabel = stringResource(R.string.settings)
                             val backFallbackLabel = stringResource(R.string.back)
-                            val entryId = (destination as? AppDestination.Route)?.entry?.id
+                            val entryId = destination.entry.id
                             val parentLabel = remember(entryId) {
                                 val entries = navigator.entries
                                 val idx = entries.indexOfFirst { it.id == entryId }
@@ -3836,7 +3834,7 @@ SearchScreen(
                                 },
                                 onBrowseClick = { item ->
                                     viewModel.recordEntity(SearchHistoryEntity(
-                                        id = item.browseId ?: "",
+                                        id = item.browseId,
                                         title = item.title,
                                         subtitle = item.subtitle.ifBlank { "" },
                                         artworkUrl = item.thumbnailUrl,
@@ -4038,7 +4036,7 @@ LibraryScreen(
                         chromeDetail.type == BrowseType.PLAYLIST ||
                         chromeDetail.type == BrowseType.ARTIST) &&
                     !chromeIsLocalDetail
-                val chromePageColor = if (chromeIsDetailVisible && chromeDetail?.browseId == topDetail?.browseId) {
+                val chromePageColor = if (chromeIsDetailVisible && chromeDetail.browseId == topDetail?.browseId) {
                     detailPalette.background
                 } else {
                     MaterialTheme.colorScheme.background
@@ -4241,7 +4239,7 @@ LibraryScreen(
                                     Box {
                                         IconButton(onClick = { librarySortMenuOpen = true }) {
                                             Icon(
-                                                Icons.Rounded.Sort,
+                                                Icons.AutoMirrored.Rounded.Sort,
                                                 contentDescription = stringResource(R.string.sort_library),
                                                 tint = MaterialTheme.colorScheme.onSurface,
                                             )
@@ -4282,7 +4280,7 @@ LibraryScreen(
                                         onClick = { if (chromeIsLocalDetail) folderMenuOpen = true else songSortMenuOpen = true },
                                     ) {
                                         Icon(
-                                            Icons.Rounded.Sort,
+                                            Icons.AutoMirrored.Rounded.Sort,
                                             contentDescription = stringResource(
                                                 if (chromeIsLocalDetail) R.string.sort_music else R.string.sort_songs,
                                             ),
@@ -4368,7 +4366,7 @@ LibraryScreen(
                         mainAppDetail.type == BrowseType.PLAYLIST ||
                         mainAppDetail.type == BrowseType.ARTIST) &&
                     !mainAppDetail.browseId.isDeviceFolder()
-                val mainAppChromeColor = if (mainAppIsDetailVisible && mainAppDetail?.browseId == topDetail?.browseId) {
+                val mainAppChromeColor = if (mainAppIsDetailVisible && mainAppDetail.browseId == topDetail?.browseId) {
                     detailPalette.background
                 } else {
                     MaterialTheme.colorScheme.background
@@ -4392,7 +4390,7 @@ LibraryScreen(
                                         EnterTransition.None togetherWith ExitTransition.None
                                     } else {
                                         val forward = when {
-                                            tabSwap -> (target as AppDestination.Tab).index >= (initial as AppDestination.Tab).index
+                                            tabSwap -> target.index >= initial.index
                                             else -> target.isShowAll()
                                         }
                                         val direction = if (forward) 1 else -1
@@ -5287,7 +5285,7 @@ LibraryScreen(
                     controller?.currentMediaItem?.mediaId == song.videoId
                 ) {
                     {
-                        controller?.revertToOriginal()
+                        controller.revertToOriginal()
                         dismissMenu(null)
                     }
                 } else {
@@ -5313,7 +5311,7 @@ LibraryScreen(
                     controller?.currentMediaItem?.mediaId == song.videoId
                 ) {
                     {
-                        controller?.upgradeQuality()
+                        controller.upgradeQuality()
                         dismissMenu(null)
                     }
                 } else {

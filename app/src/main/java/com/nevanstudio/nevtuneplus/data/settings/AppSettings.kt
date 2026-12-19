@@ -4,8 +4,6 @@ package com.nevanstudio.nevtuneplus.data.settings
 
 import androidx.core.content.edit
 import com.nevanstudio.nevtuneplus.data.webdav.update
-import android.app.ActivityManager
-import android.os.PowerManager
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.ConnectivityManager

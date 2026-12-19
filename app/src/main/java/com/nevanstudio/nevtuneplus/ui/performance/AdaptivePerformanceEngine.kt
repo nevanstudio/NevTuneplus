@@ -61,6 +61,8 @@ internal data class RuntimeAdaptationState(
     val downgradeReason: String? = null,
 )
 
+internal const val SYSTEM_PRESSURE_REFRESH_MS = 12_000L
+
 internal const val RUNTIME_DOWNGRADE_COOLDOWN_MS = 20_000L
 internal const val RUNTIME_RECOVERY_HOLD_MS = 45_000L
 internal const val FRAME_DROP_WINDOW_MS = 2_000L
@@ -219,7 +221,7 @@ object AdaptivePerformanceEngine {
     }
 
     fun refreshSystemPressure(context: Context, nowMs: Long = System.currentTimeMillis()): AdaptivePerformanceConfig {
-        if (nowMs - lastSystemCheckMs < 4_000L) return _config.value
+        if (nowMs - lastSystemCheckMs < SYSTEM_PRESSURE_REFRESH_MS) return _config.value
         lastSystemCheckMs = nowMs
         val snapshot = readHardwareSnapshot(context.applicationContext)
         _hardwareSnapshot.value = snapshot
@@ -232,11 +234,9 @@ object AdaptivePerformanceEngine {
 
     @Suppress("DEPRECATION")
     fun onTrimMemory(level: Int, nowMs: Long = System.currentTimeMillis()): AdaptivePerformanceConfig {
-        val severe = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
-            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
-        val critical = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
-            level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE
-        if (severe || critical) {
+        // TRIM_MEMORY_UI_HIDDEN fires on every routine app switch and is not memory pressure.
+        if (level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return _config.value
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             pressureSignals = pressureSignals.copy(memoryPressure = true)
             return recomputeConfig(nowMs)
         }
@@ -288,8 +288,10 @@ object AdaptivePerformanceEngine {
             runtimeDowngraded = downgraded,
             downgradeReason = if (downgraded) runtimeState.downgradeReason else null,
         )
-        _config.value = resolved
-        onConfigChanged?.invoke(resolved)
+        if (resolved != _config.value) {
+            _config.value = resolved
+            onConfigChanged?.invoke(resolved)
+        }
         return resolved
     }
 
@@ -371,9 +373,13 @@ class RuntimePerformanceMonitor(
         lastFrameNs = frameTimeNanos
 
         if (nowMs - windowStartMs >= FRAME_DROP_WINDOW_MS) {
-            val hasJank = slowFramesInWindow >= FRAME_DROP_THRESHOLD_COUNT
-            AdaptivePerformanceEngine.refreshSystemPressure(context, nowMs)
-            AdaptivePerformanceEngine.reportFrameDropPressure(hasJank, nowMs)
+            val currentMode = AdaptivePerformanceEngine.config.value.mode
+            val hwTier = AdaptivePerformanceEngine.hardwareTier.value
+            if (currentMode != PerformanceProfileMode.LITE && hwTier != PerformanceTier.LOW_END) {
+                val hasJank = slowFramesInWindow >= FRAME_DROP_THRESHOLD_COUNT
+                AdaptivePerformanceEngine.refreshSystemPressure(context, nowMs)
+                AdaptivePerformanceEngine.reportFrameDropPressure(hasJank, nowMs)
+            }
             windowStartMs = nowMs
             slowFramesInWindow = 0
         }
