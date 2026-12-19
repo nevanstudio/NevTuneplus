@@ -1770,6 +1770,12 @@ internal fun LyricsPanel(
      * read from its top edge leaves most of the screen below the words.
      */
     centerFocus: Boolean = false,
+    /**
+     * Optional viewport height provided by the parent (e.g. a BoxWithConstraints)
+     * so contentPadding does not feed the LazyColumn's own measured height back
+     * into composition and trigger an extra remeasure pass.
+     */
+    viewportHeightHint: Dp = Dp.Unspecified,
     modifier: Modifier = Modifier,
 ) {
     val panelPlaying = isPlaying && active
@@ -1815,10 +1821,16 @@ internal fun LyricsPanel(
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.collect(onScrollingChange)
     }
-    // LayoutInfo changes on every scroll frame. Observe only height here so
-    // the entire lyrics list is not recomposed for every scrolling pixel.
-    val viewportHeight by remember(listState) {
-        derivedStateOf { listState.layoutInfo.viewportSize.height }
+    val density = LocalDensity.current
+    val resolvedViewportHeightDp = if (viewportHeightHint != Dp.Unspecified) {
+        viewportHeightHint
+    } else {
+        // LayoutInfo changes on every scroll frame. Observe only height here so
+        // the entire lyrics list is not recomposed for every scrolling pixel.
+        val measuredViewportHeight by remember(listState) {
+            derivedStateOf { listState.layoutInfo.viewportSize.height }
+        }
+        with(density) { measuredViewportHeight.toDp() }
     }
     val keepScroll = remember(listState) { keepScrollInList(listState) }
     var browsingByDrag by remember { mutableStateOf(false) }
@@ -2033,17 +2045,17 @@ internal fun LyricsPanel(
         // be brought to the middle.
         contentPadding = PaddingValues(
             top = if (centered) {
-                with(LocalDensity.current) { viewportHeight.toDp() } * 0.5f
+                resolvedViewportHeightDp * 0.5f
             } else {
                 40.dp - GLOW_ROOM
             },
-            bottom = with(LocalDensity.current) { viewportHeight.toDp() } * 0.8f,
+            bottom = resolvedViewportHeightDp * 0.8f,
             start = PLAYER_GUTTER - GLOW_ROOM,
             end = PLAYER_GUTTER - GLOW_ROOM,
         ),
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
-        itemsIndexed(lines, key = { _, line -> "${line.timeMs}:${line.text.hashCode()}" }) { index, line ->
+        itemsIndexed(lines, key = { index, line -> "$index:${line.timeMs}:${line.text.hashCode()}" }) { index, line ->
             if (!isSynced && isGeniusSectionHeader(line.text)) {
                 val sectionTitle = line.text.removePrefix("[").removeSuffix("]").trim()
                 Column(
