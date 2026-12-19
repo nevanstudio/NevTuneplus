@@ -2,9 +2,6 @@
 // Project: NevTune+
 package com.nevanstudio.nevtuneplus
 
-import com.nevanstudio.nevtuneplus.ui.motion.MotionTokens
-
-import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import androidx.annotation.OptIn
@@ -209,9 +206,10 @@ open class NevTunePlusApplication : Application(), SingletonImageLoader.Factory 
         // new build was installed. A build that really does change its keys or
         // its bytes says so through AudioCache's own cache format instead.
         if (AppSettings.consumeVersionUpdate(BuildConfig.VERSION_CODE)) {
-            SingletonImageLoader.get(this).let { loader ->
-                loader.memoryCache?.clear()
-                loader.diskCache?.clear()
+            val loader = SingletonImageLoader.get(this)
+            loader.memoryCache?.clear()
+            CoroutineScope(Dispatchers.IO).launch {
+                runCatching { loader.diskCache?.clear() }
             }
         }
         // Initialize LastFM with saved settings if available
@@ -303,13 +301,15 @@ open class NevTunePlusApplication : Application(), SingletonImageLoader.Factory 
         com.nevanstudio.nevtuneplus.data.CrashReporter.recordLowMemory(level)
         AdaptivePerformanceEngine.onTrimMemory(level)
         @Suppress("DEPRECATION")
-        if (level >= TRIM_MEMORY_RUNNING_LOW || level >= TRIM_MEMORY_BACKGROUND) {
+        // Keep caches warm across brief app switches (TRIM_MEMORY_UI_HIDDEN) so returning
+        // to the app does not re-decode every visible album cover on older CPUs.
+        if (level != TRIM_MEMORY_UI_HIDDEN && level >= TRIM_MEMORY_RUNNING_LOW) {
             clearArtworkBackdropCaches()
             clearArtworkPaletteCaches()
             runCatching {
                 val cache = SingletonImageLoader.get(this).memoryCache ?: return@runCatching
                 @Suppress("DEPRECATION")
-                if (level >= TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_COMPLETE) {
+                if (level >= TRIM_MEMORY_RUNNING_CRITICAL) {
                     cache.clear()
                 } else {
                     cache.trimToSize(cache.size / 2)

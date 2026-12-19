@@ -120,7 +120,6 @@ import com.nevanstudio.nevtuneplus.ui.motion.MotionTokens
 import com.nevanstudio.nevtuneplus.ui.player.AudioOutputSheet
 import com.nevanstudio.nevtuneplus.ui.player.MeshGradientBackground
 import com.nevanstudio.nevtuneplus.ui.player.MeshPalette
-import com.nevanstudio.nevtuneplus.ui.player.PlayerSettings
 import com.nevanstudio.nevtuneplus.ui.player.rememberOutputPicker
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
