@@ -95,6 +95,7 @@ fun PlaylistPickerSheet(
     modifier: Modifier = Modifier,
     song: Song? = null,
     startCreating: Boolean = false,
+    onStartCreating: (() -> Unit)? = null,
 ) {
     var creating by remember { mutableStateOf(startCreating) }
     // By id rather than by value: the list is re-fetched under an open sheet,
@@ -126,7 +127,7 @@ fun PlaylistPickerSheet(
         ActionRow(
             icon = NevTunePlusIcons.Plus,
             label = stringResource(R.string.new_playlist),
-            onClick = { creating = true },
+            onClick = { onStartCreating?.invoke() ?: run { creating = true } },
         )
 
         when {

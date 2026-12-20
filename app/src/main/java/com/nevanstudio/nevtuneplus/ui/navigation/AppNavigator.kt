@@ -48,6 +48,7 @@ sealed interface AppRoute {
     data object History : AppRoute
     data object Discord : AppRoute
     data object Spotify : AppRoute
+    data object Downloads : AppRoute
 
     /** A Library shelf's "Show all" — its own cards laid out again as a grid. */
     data class LibraryShowAll(val shelf: HomeShelf) : AppRoute
@@ -216,6 +217,7 @@ private fun AppRoute.toSavedToken(): String? = when (this) {
     AppRoute.History -> "History"
     AppRoute.Discord -> "Discord"
     AppRoute.Spotify -> "Spotify"
+    AppRoute.Downloads -> "Downloads"
     is AppRoute.LibraryShowAll -> null
 }
 
@@ -237,6 +239,7 @@ private fun routeFromSavedToken(token: String): AppRoute? = when {
     token == "History" -> AppRoute.History
     token == "Discord" -> AppRoute.Discord
     token == "Spotify" -> AppRoute.Spotify
+    token == "Downloads" -> AppRoute.Downloads
     else -> null
 }
 

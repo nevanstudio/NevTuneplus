@@ -665,6 +665,7 @@ fun NowPlayingScreen(
     shuffleEnabled: Boolean,
     autoplayEnabled: Boolean,
     signedIn: Boolean,
+    allowGuestLike: Boolean = false,
     accountName: String?,
     likeStatus: LikeStatus,
     onToggleLike: () -> Unit,
@@ -1885,6 +1886,7 @@ fun NowPlayingScreen(
                                 LandscapeCredits(
                                     song = song,
                                     signedIn = signedIn,
+                                    allowGuestLike = allowGuestLike,
                                     likeStatus = likeStatus,
                                     showRevertCue = showRevertCue,
                                     onToggleLike = onToggleLike,
@@ -3281,7 +3283,7 @@ fun NowPlayingScreen(
                             // there's no account to record it against — and neither
                             // does a local file or a finished download, which carries
                             // no YouTube identity to rate.
-                            if (signedIn && song.localUri == null) {
+                            if ((signedIn || allowGuestLike) && song.localUri == null) {
                                 val liked = likeStatus == LikeStatus.LIKE
                                 Box(contentAlignment = Alignment.Center) {
                 LikeBurst(

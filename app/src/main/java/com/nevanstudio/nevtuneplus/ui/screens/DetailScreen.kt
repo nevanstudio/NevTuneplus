@@ -313,6 +313,7 @@ fun DetailScreen(
      * wouldn't just be refused.
      */
     onToggleLibrary: (() -> Unit)? = null,
+    onGuestSaveClick: (() -> Unit)? = null,
     /**
      * Subscribes to this artist's channel, or unsubscribes —
      * [DetailPage.subscription] says which way round. The artist page's answer
@@ -571,6 +572,7 @@ fun DetailScreen(
                         // A folder's credit says where its tracks live, not who made them.
                         onArtistClick = onArtistClick.takeIf { folder == null },
                         onToggleLibrary = onToggleLibrary,
+                        onGuestSaveClick = onGuestSaveClick,
                         onDownloadAll = folder?.onDownload?.let { download -> { download(songs) } },
                     )
                 }
@@ -599,6 +601,7 @@ fun DetailScreen(
                         onShuffle = { onShuffle(songs) },
                         subscription = page.subscription?.takeIf { onToggleSubscription != null },
                         onToggleSubscription = onToggleSubscription,
+                        onGuestSaveClick = onGuestSaveClick,
                         bottomSpace = 22.dp,
                         playColor = appleArt?.keyColor?.let { Color(it) },
                     )
@@ -898,6 +901,7 @@ private fun ReleaseHeader(
     onShuffle: () -> Unit,
     onArtistClick: ((String, String) -> Unit)?,
     onToggleLibrary: (() -> Unit)?,
+    onGuestSaveClick: (() -> Unit)? = null,
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
     onDownloadAll: (() -> Unit)? = null,
 ) {
@@ -1096,9 +1100,9 @@ private fun ReleaseHeader(
                     CircleIconButton(
                         icon = NevTunePlusIcons.Plus,
                         contentDescription = stringResource(R.string.add_to_library),
-                        onClick = {},
+                        onClick = { onGuestSaveClick?.invoke() },
                         size = RELEASE_SIDE_BUTTON,
-                        enabled = false,
+                        enabled = onGuestSaveClick != null,
                     )
                 }
             }
@@ -1522,6 +1526,7 @@ private fun ActionRow(
     /** The artist header's subscribe state, or null where it isn't offered. */
     subscription: SubscriptionState? = null,
     onToggleSubscription: (() -> Unit)? = null,
+    onGuestSaveClick: (() -> Unit)? = null,
     /** Apple's fill for the Play circle; null leaves it white. */
     playColor: Color? = null,
 ) {
@@ -1561,9 +1566,9 @@ private fun ActionRow(
             CircleIconButton(
                 icon = Icons.Rounded.StarBorder,
                 contentDescription = stringResource(R.string.subscribe),
-                onClick = {},
+                onClick = { onGuestSaveClick?.invoke() },
                 size = ARTIST_SIDE_BUTTON,
-                enabled = false,
+                enabled = onGuestSaveClick != null,
             )
         }
     }

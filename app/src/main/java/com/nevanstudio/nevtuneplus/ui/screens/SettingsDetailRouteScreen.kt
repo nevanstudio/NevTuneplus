@@ -71,6 +71,7 @@ import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.MotionPhotosOff
 import androidx.compose.material.icons.rounded.MusicOff
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.SmartDisplay
@@ -277,6 +278,7 @@ internal fun SettingsDetailRouteScreen(
     val downloadQuality by AppSettings.downloadQuality.collectAsStateWithLifecycle()
     val wifiOnlyDownloads by AppSettings.wifiOnlyDownloads.collectAsStateWithLifecycle()
     val exportDownloads by AppSettings.exportDownloads.collectAsStateWithLifecycle()
+    val exportDownloadsFolderUri by AppSettings.exportDownloadsFolderUri.collectAsStateWithLifecycle()
     val pendingYoutubeSync by com.nevanstudio.nevtuneplus.data.local.LocalFirstRepository.pendingCount.collectAsStateWithLifecycle()
     val youtubeSyncConflicts by com.nevanstudio.nevtuneplus.data.local.LocalFirstRepository.conflictCount.collectAsStateWithLifecycle()
     val stopOnTaskRemoved by AppSettings.stopOnTaskRemoved.collectAsStateWithLifecycle()
@@ -334,6 +336,18 @@ internal fun SettingsDetailRouteScreen(
         ActivityResultContracts.StartActivityForResult(),
     ) {
         showPerformanceConfirmation = true
+    }
+    val exportDownloadsFolderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { folder ->
+        if (folder == null) return@rememberLauncherForActivityResult
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                folder,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }
+        AppSettings.setExportDownloadsFolderUri(folder.toString())
     }
     val localMusicFolderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
@@ -1168,8 +1182,29 @@ internal fun SettingsDetailRouteScreen(
                             title = stringResource(R.string.export_compatible_downloads),
                             checked = exportDownloads,
                             onCheckedChange = AppSettings::setExportDownloads,
-                            subtitle = "Music/NevTune+".takeIf { exportDownloads },
+                            subtitle = LocalMediaRepository.selectedFolderLabel(exportDownloadsFolderUri)
+                                ?.takeIf { exportDownloads }
+                                ?: "Music/NevTune+".takeIf { exportDownloads },
                         )
+                        if (exportDownloads) {
+                            RowDivider()
+                            SettingsRow(
+                                icon = Icons.Rounded.Folder,
+                                title = stringResource(R.string.downloads_export_folder),
+                                subtitle = LocalMediaRepository.selectedFolderLabel(exportDownloadsFolderUri)
+                                    ?: stringResource(R.string.downloads_export_folder_default),
+                                onClick = { exportDownloadsFolderPicker.launch(null) },
+                            )
+                            if (exportDownloadsFolderUri.isNotBlank()) {
+                                RowDivider()
+                                SettingsRow(
+                                    icon = Icons.Rounded.Refresh,
+                                    title = stringResource(R.string.downloads_export_folder_reset),
+                                    subtitle = stringResource(R.string.downloads_export_folder_reset_subtitle),
+                                    onClick = { AppSettings.setExportDownloadsFolderUri("") },
+                                )
+                            }
+                        }
                     }
 
                     SettingsGroup(header = stringResource(R.string.local_music)) {

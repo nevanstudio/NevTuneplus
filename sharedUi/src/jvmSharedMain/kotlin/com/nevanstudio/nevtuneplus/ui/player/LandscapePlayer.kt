@@ -422,6 +422,7 @@ internal fun LandscapeCredits(
     /** Null browse id for anyone but the lead credit — see [NowPlayingScreen]. */
     onOpenArtist: (browseId: String?, name: String) -> Unit,
     modifier: Modifier = Modifier,
+    allowGuestLike: Boolean = false,
 ) {
     var landscapeLikeBurstTrigger by remember(song.videoId) { mutableIntStateOf(0) }
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
@@ -464,7 +465,7 @@ internal fun LandscapeCredits(
         // Same gate as the portrait player's: no account to like against for a
         // guest, and no YouTube identity to rate a local file or a finished
         // download against either.
-        if (signedIn && song.localUri == null) {
+        if ((signedIn || allowGuestLike) && song.localUri == null) {
             val liked = likeStatus == LikeStatus.LIKE
             Box(contentAlignment = Alignment.Center) {
                 LikeBurst(

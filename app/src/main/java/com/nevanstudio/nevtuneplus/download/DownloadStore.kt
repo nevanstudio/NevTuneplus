@@ -8,7 +8,9 @@ import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
+import androidx.core.net.toUri
 import com.nevanstudio.nevtuneplus.data.DebugLog as Log
 import com.nevanstudio.nevtuneplus.data.settings.AppSettings
 import androidx.annotation.RequiresApi
@@ -153,11 +155,50 @@ object DownloadStore {
     fun existing(context: Context, name: String): Uri? =
         if (!AppSettings.exportDownloads.value) {
             privateFile(context, name).takeIf { it.exists() }?.let(Uri::fromFile)
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        } else customTreeUri()?.let { treeUri ->
+            safDocumentEntry(context, treeUri, name)
+        } ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             mediaStoreEntry(context, name)
         } else {
             legacyFile(name).takeIf { it.exists() }?.let(Uri::fromFile)
         }
+
+    private fun customTreeUri(): Uri? =
+        AppSettings.exportDownloadsFolderUri.value.takeIf { it.isNotBlank() }?.toUri()
+
+    private fun safDocumentEntry(context: Context, treeUri: Uri, name: String): Uri? = runCatching {
+        val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
+        val cursor = context.contentResolver.query(
+            childrenUri,
+            arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            ),
+            null,
+            null,
+            null,
+        ) ?: return@runCatching null
+        try {
+            val idIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            if (idIndex < 0 || nameIndex < 0) return@runCatching null
+            while (cursor.moveToNext()) {
+                if (cursor.getString(nameIndex) == name) {
+                    return@runCatching DocumentsContract.buildDocumentUriUsingTree(
+                        treeUri,
+                        cursor.getString(idIndex),
+                    )
+                }
+            }
+            null
+        } finally {
+            cursor.close()
+        }
+    }.onFailure { Log.w(TAG, "SAF lookup failed for $name: ${it.message}") }.getOrNull()
+
+    private fun isSafDocument(context: Context, uri: Uri): Boolean =
+        uri.scheme == "content" && uri.authority != MediaStore.AUTHORITY && DocumentsContract.isDocumentUri(context, uri)
 
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun mediaStoreEntry(context: Context, name: String): Uri? = runCatching {
@@ -231,6 +272,22 @@ object DownloadStore {
     /** Best available added/modified time for legacy metadata without a timestamp. */
     fun lastModifiedMillis(context: Context, uri: Uri): Long? = runCatching {
         if (uri.scheme == "file") return uri.path?.let(::File)?.lastModified()?.takeIf { it > 0L }
+        if (isSafDocument(context, uri)) {
+            val cursor = context.contentResolver.query(
+                uri,
+                arrayOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED),
+                null,
+                null,
+                null,
+            ) ?: return@runCatching null
+            return@runCatching try {
+                if (!cursor.moveToFirst()) null
+                else cursor.getLong(cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_LAST_MODIFIED))
+                    .takeIf { it > 0L }
+            } finally {
+                cursor.close()
+            }
+        }
         val cursor = context.contentResolver.query(
             uri,
             arrayOf(MediaStore.MediaColumns.DATE_ADDED),
@@ -255,6 +312,8 @@ object DownloadStore {
                     file.parentFile?.deleteRecursively() == true
                 } else file.delete()
             } == true
+        } else if (isSafDocument(context, uri)) {
+            DocumentsContract.deleteDocument(context.contentResolver, uri)
         } else {
             context.contentResolver.delete(uri, null, null) > 0
         }
@@ -277,8 +336,10 @@ object DownloadStore {
         private val part: File?,
         /** Set on the legacy path only: what [part] is renamed to. */
         private val target: File?,
+        /** True when writing into a user-selected SAF document tree. */
+        private val isSaf: Boolean = false,
     ) {
-        /** The bytes being built, whether this is a MediaStore row or a legacy `.part` file. */
+        /** The bytes being built, whether this is a MediaStore row, SAF doc, or legacy `.part` file. */
         val tagUri: Uri get() = part?.let(Uri::fromFile) ?: uri
 
         fun openStream(): OutputStream =
@@ -300,6 +361,9 @@ object DownloadStore {
                 )
                 return Uri.fromFile(target)
             }
+            if (isSaf) {
+                return uri
+            }
             val publishedRows = context.contentResolver.update(
                 uri,
                 ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
@@ -312,7 +376,15 @@ object DownloadStore {
 
         fun abort() {
             part?.delete()
-            if (part == null) runCatching { context.contentResolver.delete(uri, null, null) }
+            if (part == null) {
+                runCatching {
+                    if (isSaf) {
+                        DocumentsContract.deleteDocument(context.contentResolver, uri)
+                    } else {
+                        context.contentResolver.delete(uri, null, null)
+                    }
+                }
+            }
         }
     }
 
@@ -331,6 +403,19 @@ object DownloadStore {
             val part = File(folder, ".$name.part")
             part.delete()
             return Pending(context, Uri.fromFile(target), name, part = part, target = target)
+        }
+        customTreeUri()?.let { treeUri ->
+            val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(
+                treeUri,
+                DocumentsContract.getTreeDocumentId(treeUri),
+            )
+            val created = runCatching {
+                DocumentsContract.createDocument(context.contentResolver, parentDocUri, mimeType, name)
+            }.getOrElse { cause ->
+                Log.w(TAG, "could not create $name in selected folder: ${cause.message}")
+                error("Could not write to the selected download folder")
+            } ?: error("Could not create $name in the selected download folder")
+            return Pending(context, created, name, part = null, target = null, isSaf = true)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
