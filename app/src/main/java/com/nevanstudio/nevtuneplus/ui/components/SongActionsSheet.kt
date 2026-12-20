@@ -150,6 +150,7 @@ fun SongActionsSheet(
     onStartRadio: () -> Unit,
     onDownload: () -> Unit,
     modifier: Modifier = Modifier,
+    allowGuestLike: Boolean = false,
     /**
      * Copies this track to the WebDAV server. Null hides the row — the caller
      * passes one only for a readable device file while a server is
@@ -290,7 +291,7 @@ fun SongActionsSheet(
             GroupSeparator(palette)
         }
 
-        if (signedIn && !isOffline) {
+        if (!isOffline && (signedIn || allowGuestLike)) {
             ActionRow(
                 icon = if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 label = if (liked) stringResource(R.string.remove_from_liked) else stringResource(R.string.like),
@@ -298,20 +299,22 @@ fun SongActionsSheet(
                 accent = palette.accent,
                 onClick = onToggleLike,
             )
-            ActionRow(
-                icon = if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt,
-                label = if (disliked) stringResource(R.string.undo_dislike) else stringResource(R.string.dislike),
-                tint = if (disliked) palette.accent else null,
-                accent = palette.accent,
-                onClick = onToggleDislike,
-            )
-            onRemoveFromPlaylist?.let {
+            if (signedIn) {
                 ActionRow(
-                    icon = Icons.Rounded.PlaylistRemove,
-                    label = stringResource(R.string.remove_from_playlist),
+                    icon = if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt,
+                    label = if (disliked) stringResource(R.string.undo_dislike) else stringResource(R.string.dislike),
+                    tint = if (disliked) palette.accent else null,
                     accent = palette.accent,
-                    onClick = it,
+                    onClick = onToggleDislike,
                 )
+                onRemoveFromPlaylist?.let {
+                    ActionRow(
+                        icon = Icons.Rounded.PlaylistRemove,
+                        label = stringResource(R.string.remove_from_playlist),
+                        accent = palette.accent,
+                        onClick = it,
+                    )
+                }
             }
             GroupSeparator(palette)
         }
@@ -475,6 +478,7 @@ fun SongActionsSheet(
                         song = song,
                         palette = palette,
                         signedIn = signedIn,
+                        allowGuestLike = allowGuestLike,
                         liked = liked,
                         disliked = disliked,
                         isOffline = isOffline,
@@ -696,6 +700,7 @@ private fun RedesignedSheetGroups(
     song: Song,
     palette: ArtworkPalette,
     signedIn: Boolean,
+    allowGuestLike: Boolean = false,
     liked: Boolean,
     disliked: Boolean,
     isOffline: Boolean,
@@ -722,8 +727,9 @@ private fun RedesignedSheetGroups(
     onCopyLog: (() -> Unit)?,
 ) {
     val showShare = !isOffline && onShare != null
+    val showLike = !isOffline && (signedIn || allowGuestLike)
     val showAccount = signedIn && !isOffline
-    val hasPrimaryGroup = !radioInQuickBar || showShare || showAccount
+    val hasPrimaryGroup = !radioInQuickBar || showShare || showLike
 
     Column(
         modifier = Modifier
@@ -757,7 +763,7 @@ private fun RedesignedSheetGroups(
                         onClick = onShare,
                     )
                 }
-                if (showAccount) {
+                if (showLike) {
                     nextDivider()
                     ActionRow(
                         icon = if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -766,6 +772,8 @@ private fun RedesignedSheetGroups(
                         accent = palette.accent,
                         onClick = onToggleLike,
                     )
+                }
+                if (showAccount) {
                     GroupInnerDivider(palette)
                     ActionRow(
                         icon = if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt,

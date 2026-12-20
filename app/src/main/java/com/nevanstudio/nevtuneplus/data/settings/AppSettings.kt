@@ -231,12 +231,16 @@ object AppSettings {
     val exploreInterests = MutableStateFlow<List<String>>(emptyList())
 
     /**
-     * Keep ordinary downloads in Music/NevTune+ where other nevanstudio apps can see
-     * them. Off (the default) keeps downloads in this app's private storage.
+     * Keep ordinary downloads in Music/NevTune+ (or [exportDownloadsFolderUri]
+     * when chosen) where other apps can see them. Off (the default) keeps
+     * downloads in this app's private storage.
      * HLS downloads always stay private because they are a playlist package,
      * not one portable audio file.
      */
     val exportDownloads = MutableStateFlow(false)
+
+    /** Empty means the default Music/NevTune+ folder; otherwise a persisted SAF tree URI. */
+    val exportDownloadsFolderUri = MutableStateFlow("")
 
     /** Whether the active network charges for data. `null` while offline. */
     val meteredConnection = MutableStateFlow<Boolean?>(null)
@@ -439,6 +443,12 @@ object AppSettings {
      * had no onboarding, so they get it once too — they have no party name yet.
      */
     val onboardingComplete = MutableStateFlow(false)
+
+    /**
+     * Whether the user ticked "Don't show this again" on the contextual YouTube
+     * sign-in bottom sheet. Cleared when signing out.
+     */
+    val signInPromptNeverShow = MutableStateFlow(false)
 
     /** Requests a sustained high-refresh UI. Off keeps Android's automatic policy. */
     val highPerformanceMode = MutableStateFlow(false)
@@ -949,6 +959,7 @@ object AppSettings {
             .orEmpty()
         updateArtworkRequestPolicy()
         exportDownloads.value = prefs.getBoolean(KEY_EXPORT_DOWNLOADS, false)
+        exportDownloadsFolderUri.value = prefs.getString(KEY_EXPORT_DOWNLOADS_FOLDER_URI, "").orEmpty()
         crossfadeSeconds.value = prefs.getInt(KEY_CROSSFADE, 0)
         smartFadeEnabled.value = prefs.getBoolean(KEY_SMART_FADE, false)
         automixPerformanceMode.value = runCatching {
@@ -1017,6 +1028,7 @@ object AppSettings {
         userLyricsBlur = prefs.getBoolean(KEY_LYRICS_BLUR, true)
         userAnimatedCanvas = prefs.getBoolean(KEY_ANIMATED_CANVAS, true)
         onboardingComplete.value = prefs.getBoolean(KEY_ONBOARDING_COMPLETE, false)
+        signInPromptNeverShow.value = prefs.getBoolean(KEY_SIGN_IN_PROMPT_NEVER_SHOW, false)
         performanceRefreshRate.value = normalizePerformanceRefreshRate(
             prefs.getInt(KEY_PERFORMANCE_REFRESH_RATE, DEFAULT_PERFORMANCE_REFRESH_RATE),
         )
@@ -1555,6 +1567,11 @@ object AppSettings {
         prefs.edit { putBoolean(KEY_ONBOARDING_COMPLETE, false) }
     }
 
+    fun setSignInPromptNeverShow(value: Boolean) {
+        signInPromptNeverShow.value = value
+        prefs.edit { putBoolean(KEY_SIGN_IN_PROMPT_NEVER_SHOW, value) }
+    }
+
     fun setStopOnTaskRemoved(value: Boolean) {
         stopOnTaskRemoved.value = value
         prefs.edit { putBoolean(KEY_STOP_ON_TASK_REMOVED, value) }
@@ -1897,6 +1914,11 @@ object AppSettings {
     fun setExportDownloads(value: Boolean) {
         exportDownloads.value = value
         prefs.edit { putBoolean(KEY_EXPORT_DOWNLOADS, value) }
+    }
+
+    fun setExportDownloadsFolderUri(value: String) {
+        exportDownloadsFolderUri.value = value
+        prefs.edit { putString(KEY_EXPORT_DOWNLOADS_FOLDER_URI, value) }
     }
 
     fun setLastfmPrimaryArtistOnly(value: Boolean) {
@@ -2311,6 +2333,7 @@ object AppSettings {
         "downloaded_tracks_metadata",
         "downloaded_collections",
         KEY_LOCAL_MUSIC_FOLDER_URI,
+        KEY_EXPORT_DOWNLOADS_FOLDER_URI,
         KEY_LAST_VERSION_CODE,
         KEY_ONBOARDING_COMPLETE,
         KEY_EXTRACTED_ALBUM_SEED_COLOR,
@@ -2345,6 +2368,7 @@ object AppSettings {
     private const val KEY_QUALITY_DOWNLOAD = "audio_quality_download"
     private const val KEY_WIFI_ONLY_DOWNLOADS = "wifi_only_downloads"
     private const val KEY_EXPORT_DOWNLOADS = "export_downloads"
+    private const val KEY_EXPORT_DOWNLOADS_FOLDER_URI = "export_downloads_folder_uri"
     private const val KEY_LOSSLESS = "lossless_audio"
     private const val KEY_CROSSFADE = "crossfade_seconds"
     private const val KEY_SMART_FADE = "smart_fade_enabled"
@@ -2381,6 +2405,7 @@ object AppSettings {
     private const val KEY_CACHE_LIMIT = "audio_cache_limit_bytes"
     private const val KEY_REDUCE_ANIMATION = "reduce_animation"
     private const val KEY_ONBOARDING_COMPLETE = "onboarding_complete"
+    private const val KEY_SIGN_IN_PROMPT_NEVER_SHOW = "sign_in_prompt_never_show"
     private const val KEY_PERFORMANCE_PROFILE_MODE = "performance_profile_mode"
     private const val KEY_HIGH_PERFORMANCE_MODE = "high_performance_mode"
     private const val KEY_PERFORMANCE_REFRESH_RATE = "performance_refresh_rate"

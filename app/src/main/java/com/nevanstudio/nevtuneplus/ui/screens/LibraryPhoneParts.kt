@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.Storage
@@ -65,6 +66,12 @@ fun libraryLinks(): List<LibraryLink> {
             stringResource(R.string.downloads),
             stringResource(R.string.downloaded_songs),
             "local:downloads",
+        ),
+        link(
+            stringResource(R.string.downloads_open_full_manager),
+            stringResource(R.string.downloads_manage_subtitle),
+            DOWNLOADS_MANAGER_BROWSE_ID,
+            icon = Icons.Rounded.Downloading,
         ),
         link(
             stringResource(R.string.local_music),
@@ -147,6 +154,9 @@ fun deviceFolderIcon(browseId: String): ImageVector? = when (browseId) {
 
 /** The Library row that opens the connected Spotify account; handled by the app, not a browse page. */
 const val SPOTIFY_BROWSE_ID = "app:spotify"
+
+/** The Library row that opens the full Downloads Manager screen; handled by the app. */
+const val DOWNLOADS_MANAGER_BROWSE_ID = "app:downloads"
 
 /** The Cached songs folder's page id — one of the `local:` device folders. */
 const val CACHE_FOLDER_BROWSE_ID = "local:cache"

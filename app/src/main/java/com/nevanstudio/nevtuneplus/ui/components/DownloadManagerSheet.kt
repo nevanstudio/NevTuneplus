@@ -216,7 +216,11 @@ fun TopBarDownloadButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
  *   takes the indicator down.
  */
 @Composable
-fun DownloadManagerSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+fun DownloadManagerSheet(
+    onDismiss: () -> Unit,
+    onOpenFullManager: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val session by DownloadSession.state.collectAsStateWithLifecycle()
     val fileChecks by Downloads.fileChecks.collectAsStateWithLifecycle()
@@ -270,6 +274,25 @@ fun DownloadManagerSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
                     },
                 ) {
                     Text(stringResource(R.string.clear))
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (session.failed > 0) {
+                TextButton(onClick = { Downloads.retryAllFailed(context) }) {
+                    Text(stringResource(R.string.retry_all_failed), color = MaterialTheme.colorScheme.error)
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            if (onOpenFullManager != null) {
+                TextButton(onClick = onOpenFullManager) {
+                    Text(stringResource(R.string.downloads_open_full_manager))
                 }
             }
         }

@@ -127,6 +127,8 @@ object Downloads {
     val saved: StateFlow<Map<String, String>> = _saved.asStateFlow()
 
     private val _savedMetadata = MutableStateFlow<Map<String, SavedSongMetadata>>(emptyMap())
+    /** Metadata snapshot for all saved downloads, keyed by videoId. */
+    internal val savedMetadata: StateFlow<Map<String, SavedSongMetadata>> = _savedMetadata.asStateFlow()
 
     private val _fileChecks = MutableStateFlow<Map<String, DownloadFileCheckStatus>>(emptyMap())
     /** Per-id file accessibility results for download management surfaces. */
@@ -594,6 +596,31 @@ object Downloads {
             val deleted = DownloadStore.delete(context, uri)
             if (deleted) forget(videoId)
             deleted
+        }
+    }
+
+    /** Delete multiple saved downloads and return how many were removed. */
+    suspend fun deleteAll(context: Context, videoIds: Collection<String>): Int = withContext(Dispatchers.IO) {
+        var count = 0
+        for (id in videoIds.distinct()) {
+            if (delete(context, id)) count++
+        }
+        count
+    }
+
+    /** Re-enqueue every failed item in the current [DownloadSession]. */
+    fun retryAllFailed(context: Context) {
+        val failedItems = DownloadSession.state.value.items
+            .filter { it.progress is DownloadProgress.Failed }
+        failedItems.forEach { item ->
+            enqueue(context, item.song, item.from)
+        }
+    }
+
+    /** Re-enqueue a specific list of [DownloadSession.Item]s. */
+    fun retryItems(context: Context, items: Collection<DownloadSession.Item>) {
+        items.forEach { item ->
+            enqueue(context, item.song, item.from)
         }
     }
 
@@ -1881,7 +1908,21 @@ internal data class SavedSongMetadata(
     val isExplicit: Boolean? = null,
     /** Time of the most recent file accessibility check, including failed checks. */
     val fileCheckAtMillis: Long? = null,
-)
+) {
+    /** Reconstruct a playable [Song] from this persisted metadata record. */
+    fun toSong(): Song = Song(
+        videoId = videoId,
+        title = title,
+        artist = artist,
+        thumbnailUrl = thumbnailUrl,
+        durationText = durationText,
+        albumName = albumName,
+        localUri = uri,
+        downloadFormat = downloadFormat,
+        isExplicit = isExplicit,
+        fromAutoplay = false,
+    )
+}
 
 /**
  * Dates for a downloaded file-backed row.

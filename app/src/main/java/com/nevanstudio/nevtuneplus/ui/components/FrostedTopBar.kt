@@ -8,6 +8,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Spring
@@ -49,12 +50,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -471,10 +475,19 @@ fun TopBarAccountButton(
     account: Account?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    highlightRing: Boolean = false,
+    onAvatarBoundsChanged: ((Rect) -> Unit)? = null,
     onSwipeProfile: ((forward: Boolean) -> Boolean)? = null,
 ) {
     val translation = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    val reduceMotion = rememberReduceMotion()
+    val ringAlpha by animateFloatAsState(
+        targetValue = if (highlightRing) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 200),
+        label = "accountHighlightRingAlpha",
+    )
+    val accentRingColor = MaterialTheme.colorScheme.primary
     // Wrapped in an IconButton so it keeps the 48dp target, the ripple and the
     // spacing every other action in this bar has.
     IconButton(
@@ -497,31 +510,47 @@ fun TopBarAccountButton(
             },
     ) {
         val photo = account?.thumbnailUrl
-        if (photo != null) {
-            AsyncImage(
-                model = photo,
-                contentDescription = stringResource(R.string.switch_account),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(AVATAR_SIZE)
-                    .clip(CircleShape)
-                    .thumbnailBorder(CircleShape),
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .size(AVATAR_SIZE)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .thumbnailBorder(CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Rounded.Person,
-                    contentDescription = stringResource(R.string.switch_account),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(AVATAR_SIZE + 4.dp)
+                .then(
+                    if (onAvatarBoundsChanged != null) {
+                        Modifier.onGloballyPositioned { onAvatarBoundsChanged(it.boundsInRoot()) }
+                    } else Modifier,
                 )
+                .then(
+                    if (ringAlpha > 0f) {
+                        Modifier.border(2.dp, accentRingColor.copy(alpha = ringAlpha), CircleShape)
+                    } else Modifier,
+                ),
+        ) {
+            if (photo != null) {
+                AsyncImage(
+                    model = photo,
+                    contentDescription = stringResource(R.string.switch_account),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(AVATAR_SIZE)
+                        .clip(CircleShape)
+                        .thumbnailBorder(CircleShape),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(AVATAR_SIZE)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .thumbnailBorder(CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.Person,
+                        contentDescription = stringResource(R.string.switch_account),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
     }

@@ -203,6 +203,8 @@ import com.nevanstudio.nevtuneplus.ui.screens.EqualizerScreen
 import com.nevanstudio.nevtuneplus.ui.screens.HistoryScreen
 import com.nevanstudio.nevtuneplus.ui.screens.LibraryReplayEntry
 import com.nevanstudio.nevtuneplus.ui.screens.libraryDeviceItems
+import com.nevanstudio.nevtuneplus.ui.screens.DOWNLOADS_MANAGER_BROWSE_ID
+import com.nevanstudio.nevtuneplus.ui.screens.DownloadsScreen
 import com.nevanstudio.nevtuneplus.ui.screens.SPOTIFY_BROWSE_ID
 import com.nevanstudio.nevtuneplus.ui.screens.libraryLinks
 import com.nevanstudio.nevtuneplus.ui.screens.CACHE_FOLDER_BROWSE_ID
@@ -299,6 +301,9 @@ import com.nevanstudio.nevtuneplus.ui.components.PodcastMiniPlayer
 import com.nevanstudio.nevtuneplus.ui.components.PodcastNowPlayingScreen
 import com.nevanstudio.nevtuneplus.ui.components.QueueActionNotice
 import com.nevanstudio.nevtuneplus.ui.components.QueueActionNoticeHost
+import com.nevanstudio.nevtuneplus.ui.components.AccountSignInTip
+import com.nevanstudio.nevtuneplus.ui.components.SignInPromptSheet
+import com.nevanstudio.nevtuneplus.ui.components.SignInPromptTrigger
 import com.nevanstudio.nevtuneplus.ui.components.TopBarAccountButton
 import com.nevanstudio.nevtuneplus.ui.screens.SegmentedControl
 import com.nevanstudio.nevtuneplus.ui.components.SearchField
@@ -904,6 +909,33 @@ private fun NevTunePlusApp(
     val libraryResults by viewModel.libraryResults.collectAsStateWithLifecycle()
     val addonResults by viewModel.addonResults.collectAsStateWithLifecycle()
     val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
+    val signInPromptNeverShow by AppSettings.signInPromptNeverShow.collectAsStateWithLifecycle()
+    var signInPromptTrigger by remember { mutableStateOf<SignInPromptTrigger?>(null) }
+    var showAccountSignInTip by remember { mutableStateOf(false) }
+    var accountAvatarBounds by remember { mutableStateOf<Rect?>(null) }
+    var pendingSignInTipCount by remember { mutableIntStateOf(0) }
+    var sessionPlayedSongCount by remember { mutableIntStateOf(0) }
+    var lastCountedSongId by remember { mutableStateOf<String?>(null) }
+    val requestSignInPrompt: (SignInPromptTrigger) -> Unit = { trigger ->
+        if (!signedIn && !signInPromptNeverShow && signInPromptTrigger == null && onboardingComplete) {
+            signInPromptTrigger = trigger
+        }
+    }
+    LaunchedEffect(signedIn) {
+        if (signedIn) {
+            signInPromptTrigger = null
+            showAccountSignInTip = false
+            pendingSignInTipCount = 0
+            sessionPlayedSongCount = 0
+            lastCountedSongId = null
+        }
+    }
+    LaunchedEffect(pendingSignInTipCount) {
+        if (pendingSignInTipCount > 0 && !signedIn) {
+            delay(if (reducePlayerMotion) 0L else 420L)
+            if (!signedIn) showAccountSignInTip = true
+        }
+    }
     val incomingJamInvite by JamInviteLink.pending.collectAsStateWithLifecycle()
     var activeJamInviteCode by rememberSaveable { mutableStateOf<String?>(null) }
     var activeJamInviteServer by rememberSaveable { mutableStateOf<String?>(null) }
@@ -1084,6 +1116,17 @@ private fun NevTunePlusApp(
     val player = rememberPlayerState(controller)
     val colorSource by AppSettings.colorSource.collectAsStateWithLifecycle()
     val currentArtworkUrl = rememberRemoteArtworkUrl(player.song)
+    LaunchedEffect(player.song?.videoId, player.isPlaying, signedIn, signInPromptNeverShow, onboardingComplete) {
+        if (signedIn) return@LaunchedEffect
+        val songId = player.song?.videoId?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        if (!player.isPlaying) return@LaunchedEffect
+        if (songId == lastCountedSongId) return@LaunchedEffect
+        lastCountedSongId = songId
+        sessionPlayedSongCount++
+        if (sessionPlayedSongCount % 3 == 0) {
+            requestSignInPrompt(SignInPromptTrigger.PLAYS)
+        }
+    }
     LaunchedEffect(colorSource, player.song?.videoId, currentArtworkUrl) {
         if (colorSource == ThemeColorSource.ALBUM_ART) {
             val url = currentArtworkUrl
@@ -2265,6 +2308,10 @@ private fun NevTunePlusApp(
                 navigator.push(AppRoute.Spotify)
                 return@let
             }
+            if (id == DOWNLOADS_MANAGER_BROWSE_ID) {
+                navigator.push(AppRoute.Downloads)
+                return@let
+            }
             if ((id == "local:all" || id == "local:downloads") && !LocalMediaRepository.hasStoragePermission(context)) {
                 mediaPermissionLauncher.launch(mediaPermission)
             }
@@ -2677,8 +2724,15 @@ private fun NevTunePlusApp(
                 it is com.nevanstudio.nevtuneplus.playback.PlayableMedia.Podcast
             },
             signedIn = signedIn,
+            allowGuestLike = !signInPromptNeverShow,
             likeStatus = likeStatuses[song.videoId] ?: LikeStatus.INDIFFERENT,
-            onToggleLike = { viewModel.toggleLike(song.videoId, song) },
+            onToggleLike = {
+                val wasLiked = (likeStatuses[song.videoId] ?: LikeStatus.INDIFFERENT) == LikeStatus.LIKE
+                viewModel.toggleLike(song.videoId, song)
+                if (!signedIn && !wasLiked) {
+                    requestSignInPrompt(SignInPromptTrigger.SAVE)
+                }
+            },
             // The service owns both the queue and the Shuffle state. Keeping
             // the toggle on that side prevents the UI from changing the icon
             // before its asynchronous reorder command has actually landed.
@@ -3177,7 +3231,13 @@ private fun NevTunePlusApp(
                                     // Only the Playlists shelf can grow one — see
                                     // [PlaylistShelf].
                                     onNewPlaylist = if (shelf.title == YtMusicRepository.PLAYLISTS_SHELF) {
-                                        { creatingPlaylist = true }
+                                        {
+                                            if (!signedIn && !signInPromptNeverShow) {
+                                                requestSignInPrompt(SignInPromptTrigger.PLAYLIST)
+                                            } else {
+                                                creatingPlaylist = true
+                                            }
+                                        }
                                     } else {
                                         null
                                     },
@@ -3219,6 +3279,15 @@ private fun NevTunePlusApp(
                                     playFrom(songs, index, QueueSource(title, PlaybackSourceType.BROWSE))
                                 },
                                 listState = pageDetailListState,
+                            )
+                        } else if (pageRoute == AppRoute.Downloads) {
+                            val downloadsTitle = stringResource(R.string.downloads)
+                            DownloadsScreen(
+                                contentPadding = pagePadding,
+                                onPlaySong = { song, list ->
+                                    val index = list.indexOfFirst { it.videoId == song.videoId }.coerceAtLeast(0)
+                                    playFrom(list, index, QueueSource(downloadsTitle, PlaybackSourceType.BROWSE))
+                                },
                             )
                         } else if (pageRoute == AppRoute.Spotify) {
                             SpotifyLibraryScreen(
@@ -3548,6 +3617,11 @@ DetailScreen(
                                 } else {
                                     null
                                 },
+                                onGuestSaveClick = if (!signedIn && !signInPromptNeverShow) {
+                                    { requestSignInPrompt(SignInPromptTrigger.SAVE) }
+                                } else {
+                                    null
+                                },
                                 // Same rule for the artist page's subscribe circle:
                                 // a channel subscription is the account's, so a
                                 // guest is never shown the button.
@@ -3649,6 +3723,7 @@ HomeScreen(
                                     showHomeCastDialog = true
                                 },
                                 onProfileClick = {
+                                    showAccountSignInTip = false
                                     if (signedIn) {
                                         viewModel.loadChannels()
                                         showAccountSelector = true
@@ -3970,7 +4045,13 @@ LibraryScreen(
                                 // album or a Liked Music card gets. Holding an artist still
                                 // does nothing; see [onBrowseLongPress].
                                 onShelfItemLongPress = onBrowseLongPress,
-                                onNewPlaylist = { creatingPlaylist = true },
+                                onNewPlaylist = {
+                                    if (!signedIn && !signInPromptNeverShow) {
+                                        requestSignInPrompt(SignInPromptTrigger.PLAYLIST)
+                                    } else {
+                                        creatingPlaylist = true
+                                    }
+                                },
                                 onImportSpotifyPlaylist = { showSpotifyImportDialog = true },
                                 onShowAll = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
                                 replay = {
@@ -4083,6 +4164,7 @@ LibraryScreen(
                         title = when (chromeRoute) {
                             AppRoute.Profile -> "Profile"
                             AppRoute.Spotify -> stringResource(R.string.spotify)
+                            AppRoute.Downloads -> stringResource(R.string.downloads)
                             AppRoute.Discord -> "Discord"
                             AppRoute.History -> stringResource(R.string.history)
                             is AppRoute.LibraryShowAll -> chromeRoute.shelf.title
@@ -4341,7 +4423,10 @@ LibraryScreen(
                                 TopBarDownloadButton(onClick = { showDownloadManager = true })
                                 if (!chromeIsReleaseDetail && chromeRoute != AppRoute.Profile) TopBarAccountButton(
                                     account = account,
+                                    highlightRing = showAccountSignInTip && !signedIn,
+                                    onAvatarBoundsChanged = { accountAvatarBounds = it },
                                     onClick = {
+                                        showAccountSignInTip = false
                                         if (signedIn) {
                                             viewModel.loadChannels()
                                             showAccountSelector = true
@@ -5186,6 +5271,7 @@ LibraryScreen(
                 song = song,
                 presentation = presentation,
                 signedIn = signedIn,
+                allowGuestLike = !signInPromptNeverShow,
                 likeStatus = likeStatuses[song.videoId] ?: LikeStatus.INDIFFERENT,
                 onPlayNext = { playNext(song); dismissMenu(null) },
                 onAddToQueue = { addToQueue(song); dismissMenu(null) },
@@ -5217,7 +5303,13 @@ LibraryScreen(
                     },
                 // The sheet stays up for a rating: it shows the new state
                 // in place, and people often thumb a song and then queue it.
-                onToggleLike = { viewModel.toggleLike(song.videoId, song) },
+                onToggleLike = {
+                    val wasLiked = (likeStatuses[song.videoId] ?: LikeStatus.INDIFFERENT) == LikeStatus.LIKE
+                    viewModel.toggleLike(song.videoId, song)
+                    if (!signedIn && !wasLiked) {
+                        dismissMenu { requestSignInPrompt(SignInPromptTrigger.SAVE) }
+                    }
+                },
                 onToggleDislike = {
                     val previousStatus = viewModel.toggleDislike(song.videoId)
                     if (
@@ -5427,7 +5519,13 @@ LibraryScreen(
                 onDismissRequest = closeDownloadManager,
                 containerColor = MaterialTheme.colorScheme.background,
             ) {
-                DownloadManagerSheet(onDismiss = closeDownloadManager)
+                DownloadManagerSheet(
+                    onDismiss = closeDownloadManager,
+                    onOpenFullManager = {
+                        closeDownloadManager()
+                        navigator.push(AppRoute.Downloads)
+                    },
+                )
             }
         }
 
@@ -5451,6 +5549,12 @@ LibraryScreen(
                     signedIn = signedIn,
                     song = target,
                     startCreating = target == null,
+                    onStartCreating = if (!signedIn && !signInPromptNeverShow) {
+                        {
+                            dismiss()
+                            requestSignInPrompt(SignInPromptTrigger.PLAYLIST)
+                        }
+                    } else null,
                     onAdd = { picked ->
                         target?.let { song ->
                             viewModel.addToPlaylists(picked, song) { added, alreadyThere, failed ->
@@ -5825,6 +5929,27 @@ LibraryScreen(
                 onFinish = AppSettings::setOnboardingComplete,
             )
         }
+
+        // ---- Contextual sign-in prompt sheet & account tip ----
+        AccountSignInTip(
+            visible = showAccountSignInTip && !signedIn,
+            anchorBoundsInRoot = accountAvatarBounds,
+            onDismiss = { showAccountSignInTip = false },
+        )
+        SignInPromptSheet(
+            trigger = signInPromptTrigger,
+            onSignIn = {
+                signInPromptTrigger = null
+                webSession = WebSessionMode.SIGN_IN
+            },
+            onDismiss = { dontShowAgain ->
+                signInPromptTrigger = null
+                if (dontShowAgain) {
+                    AppSettings.setSignInPromptNeverShow(true)
+                    pendingSignInTipCount++
+                }
+            },
+        )
 
         // ---- Google sign-in (full screen WebView) ----
         webSession?.let { mode ->
