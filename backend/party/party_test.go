@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/Nevanstudio/Audify/backend/codes"
-	"github.com/Nevanstudio/Audify/backend/config"
+	"github.com/nevanstudio/NevTuneplus/backend/codes"
+	"github.com/nevanstudio/NevTuneplus/backend/config"
 )
 
 func TestCodeNormalisation(t *testing.T) {

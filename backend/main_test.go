@@ -15,10 +15,10 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"github.com/Nevanstudio/Audify/backend/clock"
-	"github.com/Nevanstudio/Audify/backend/config"
-	"github.com/Nevanstudio/Audify/backend/presence"
-	"github.com/Nevanstudio/Audify/backend/protocol"
+	"github.com/nevanstudio/NevTuneplus/backend/clock"
+	"github.com/nevanstudio/NevTuneplus/backend/config"
+	"github.com/nevanstudio/NevTuneplus/backend/presence"
+	"github.com/nevanstudio/NevTuneplus/backend/protocol"
 )
 
 func setupTestServer() *httptest.Server {
