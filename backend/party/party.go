@@ -10,9 +10,9 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/Nevanstudio/Audify/backend/clock"
-	"github.com/Nevanstudio/Audify/backend/codes"
-	"github.com/Nevanstudio/Audify/backend/config"
+	"github.com/nevanstudio/NevTuneplus/backend/clock"
+	"github.com/nevanstudio/NevTuneplus/backend/codes"
+	"github.com/nevanstudio/NevTuneplus/backend/config"
 )
 
 // PartyError represents an error with an HTTP status code and wire error code.
