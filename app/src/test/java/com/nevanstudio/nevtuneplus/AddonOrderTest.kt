@@ -23,11 +23,11 @@ import org.junit.Test
  */
 class AddonOrderTest {
 
-    private val before = SourceRegistry.configs.value
+    private val before = SourceRegistry.state.value.configs
 
     @After
     fun tearDown() {
-        SourceRegistry.configs.value = before
+        SourceRegistry.publish(before, persist = false)
     }
 
     private fun addon(name: String) = SourceConfig(
@@ -38,15 +38,15 @@ class AddonOrderTest {
 
     private fun seed(vararg names: String): List<SourceConfig> {
         val addons = names.map(::addon)
-        SourceRegistry.configs.value = addons +
+        SourceRegistry.publish(addons +
             SourceConfig(kind = SourceKind.JIOSAAVN) +
-            SourceConfig(kind = SourceKind.YOUTUBE)
+            SourceConfig(kind = SourceKind.YOUTUBE), persist = false)
         return addons
     }
 
     /** The user-added sources in stored order, which is the order they are tried. */
     private fun addonLabels() =
-        SourceRegistry.configs.value.filter { it.kind.isUserAdded }.map { it.label }
+        SourceRegistry.state.value.configs.filter { it.kind.isUserAdded }.map { it.label }
 
     @Test
     fun `reordering puts the addons in the order given`() {
@@ -66,7 +66,7 @@ class AddonOrderTest {
 
         assertEquals(
             listOf(SourceKind.ADDON, SourceKind.ADDON, SourceKind.JIOSAAVN, SourceKind.YOUTUBE),
-            SourceRegistry.configs.value.map { it.kind },
+            SourceRegistry.state.value.configs.map { it.kind },
         )
     }
 
@@ -138,9 +138,9 @@ class AddonOrderTest {
      */
     @Test
     fun `paths differing only in case are different sources`() {
-        SourceRegistry.configs.value = listOf(
+        SourceRegistry.publish(listOf(
             SourceConfig(kind = SourceKind.ADDON, baseUrl = "https://host.example.com/AbC"),
-        )
+        ), persist = false)
         assertNull(SourceRegistry.duplicateOf("https://host.example.com/abc"))
         assertNotNull(SourceRegistry.duplicateOf("https://host.example.com/AbC"))
     }

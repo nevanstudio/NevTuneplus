@@ -1265,4 +1265,5 @@ Project: NevTune+
     <string name="downloads_sort_title">標題</string>
     <string name="downloads_sort_artist">演出者</string>
     <string name="downloads_sort_album">專輯</string>
+    <string name="download_folder_access_failed">無法保留對此下載資料夾的存取權限。請選擇其他資料夾。</string>
 </resources>

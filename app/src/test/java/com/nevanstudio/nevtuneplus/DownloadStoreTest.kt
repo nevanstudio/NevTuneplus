@@ -188,21 +188,37 @@ class DownloadStoreTest {
 
     @Test
     fun `the name is artist then title, and carries the extension asked for`() {
-        assertEquals(
-            "Arijit Singh - Kesariya.flac",
-            DownloadStore.fileNameFor(song("Kesariya", "Arijit Singh"), "flac"),
-        )
+        val name = DownloadStore.fileNameFor(song("Kesariya", "Arijit Singh"), "flac")
+        assertTrue(name.startsWith("Arijit Singh - Kesariya ["))
+        assertTrue(name.endsWith("].flac"))
     }
 
     @Test
     fun `characters a volume or a shell would object to are replaced`() {
         val name = DownloadStore.fileNameFor(song("A/B: C?", "D|E"), "m4a")
-        assertEquals("D E - A B C.m4a", name)
+        assertTrue(name.startsWith("D E - A B C ["))
+        assertTrue(name.endsWith("].m4a"))
     }
 
     @Test
     fun `a row with nothing to name it falls back to the video id`() {
-        assertEquals("xyz789.m4a", DownloadStore.fileNameFor(song("", "", "xyz789"), "m4a"))
+        assertTrue(DownloadStore.fileNameFor(song("", "", "xyz789"), "m4a").startsWith("xyz789 ["))
+    }
+
+    @Test
+    fun `different tracks with identical names have distinct stable filenames`() {
+        val first = song("Same title", "Same artist", "track/one")
+        val second = song("Same title", "Same artist", "track:one")
+        val firstName = DownloadStore.fileNameFor(first, "flac")
+        assertEquals(firstName, DownloadStore.fileNameFor(first, "flac"))
+        assertFalse(firstName == DownloadStore.fileNameFor(second, "flac"))
+    }
+
+    @Test
+    fun `long unicode names leave room for the track identifier`() {
+        val name = DownloadStore.fileNameFor(song("音".repeat(200), "歌手", "id"), "flac")
+        assertTrue(name.toByteArray(Charsets.UTF_8).size <= 255)
+        assertTrue(name.endsWith("].flac"))
     }
 
     // ---- What quality is kept ----------------------------------------------

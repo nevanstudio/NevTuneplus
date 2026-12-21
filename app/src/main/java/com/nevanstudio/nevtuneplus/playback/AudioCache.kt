@@ -45,6 +45,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -237,21 +238,16 @@ object AudioCache {
      * [SimpleCache] still copes with files disappearing underneath it by
      * dropping the spans that named them.
      */
-    fun init(context: Context) {
+    private fun init(context: Context) {
         if (cacheReady) return
         appContext = context.applicationContext
         evictor.maxBytes = AppSettings.audioCacheLimitBytes.value
         val dir = File(context.noBackupFilesDir, CACHE_DIR_NAME)
         val databaseProvider = StandaloneDatabaseProvider(context)
         migrateFromCacheDir(File(context.cacheDir, LEGACY_CACHE_DIR_NAME), dir)
-        cache = try {
-            SimpleCache(dir, evictor, databaseProvider)
-        } catch (e: Throwable) {
-            TrackLog.e(TAG, "AudioCache SimpleCache open failed; resetting cache dir to prevent bootloop", e)
-            runCatching { SimpleCache.delete(dir, databaseProvider) }
-            runCatching { dir.deleteRecursively(); dir.mkdirs() }
-            SimpleCache(dir, evictor, databaseProvider)
-        }
+        // Cached songs are user-visible offline content. An open failure can
+        // also mean another instance holds the directory, so preserve it.
+        cache = SimpleCache(dir, evictor, databaseProvider)
         // Builds before album/explicit/video-aware and credit-aware matching
         // may have cached a completely different recording under a YouTube
         // track's `#alt` key.
@@ -281,6 +277,9 @@ object AudioCache {
         // see [dropForeignEntries].
         cacheReady = true
         dropForeignEntries(keep = emptySet())
+        // A folder opened while the index was loading may have seen an empty
+        // cache. Let observers re-read it after initialization has completed.
+        _contentsChanged.update { it + 1 }
         // A SimpleCache can only be opened once per process, so the ceiling
         // moves by mutating this evictor rather than reopening the cache —
         // see [DynamicLruCacheEvictor].
@@ -296,8 +295,10 @@ object AudioCache {
     fun initAsync(context: Context) {
         if (cacheReady || !cacheInitStarted.compareAndSet(false, true)) return
         kotlin.concurrent.thread(name = "audio-cache-init", priority = Thread.MIN_PRIORITY) {
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
-            runCatching { init(context.applicationContext) }
+            runCatching {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                init(context.applicationContext)
+            }
                 .onFailure { failure ->
                     if (!cacheReady) {
                         if (::cache.isInitialized) runCatching { cache.release() }
@@ -340,7 +341,7 @@ object AudioCache {
         renditionKeys.clear()
         scope.launch {
             cache.keys.toList().forEach { runCatching { cache.removeResource(it) } }
-            _contentsChanged.value++
+            _contentsChanged.update { it + 1 }
             withContext(Dispatchers.Main) { onComplete() }
         }
     }
@@ -437,7 +438,7 @@ object AudioCache {
      *   exists cannot be the reason to refuse the one replacing it.
      */
     fun discardBadRendition(uri: Uri, key: String): Boolean {
-        if (!::cache.isInitialized) return false
+        if (!cacheReady) return false
         val about = mediaIdIn(uri)
         if (key == keyFactory.buildCacheKey(DataSpec(uri))) {
             TrackLog.d(TAG, "keeping undecodable rendition $key: it is the one playing", about = about)
@@ -557,7 +558,7 @@ object AudioCache {
      * offline plays came straight off disk.
      */
     private fun completeSibling(videoId: String, preferred: String): String? {
-        if (!::cache.isInitialized) return null
+        if (!cacheReady) return null
         // Ahead of the connectivity check, which is a binder call: nearly every
         // open is of an entry that already holds something.
         if (cache.getCachedSpans(preferred).isNotEmpty()) return null
@@ -680,7 +681,7 @@ object AudioCache {
 
     private val _contentsChanged = MutableStateFlow(0)
 
-    /** Bumped whenever the cache is emptied, so an open Cached songs folder can re-read itself. */
+    /** Changes when the cache becomes ready or its contents are removed. */
     val contentsChanged: StateFlow<Int> = _contentsChanged.asStateFlow()
 
     /**
@@ -710,7 +711,7 @@ object AudioCache {
         if (playable.isEmpty()) return
         if (notedSongs.size > MAX_NOTED_SONGS) notedSongs.clear()
         playable.forEach { notedSongs[it.videoId] = it }
-        if (!::cache.isInitialized) return
+        if (!cacheReady) return
         scope.launch {
             val keys = cache.keys
             playable.forEach { song ->
@@ -750,7 +751,7 @@ object AudioCache {
         if (playedIds.size > MAX_NOTED_SONGS) playedIds.clear()
         playedIds += song.videoId
         noteSongs(listOf(song))
-        if (!::cache.isInitialized || uri?.scheme != "nevtuneplus") return
+        if (!cacheReady || uri?.scheme != "nevtuneplus") return
         scope.launch {
             val key = keyFactory.buildCacheKey(DataSpec(uri))
             runCatching {
@@ -779,7 +780,7 @@ object AudioCache {
      * describes, and there is nothing to keep in step.
      */
     fun recordServed(spec: DataSpec, servedUrl: String) {
-        if (!::cache.isInitialized) return
+        if (!cacheReady) return
         if (spec.uri.scheme != "nevtuneplus") return
         val mediaId = mediaIdIn(spec.uri) ?: return
         val key = spec.key ?: keyFactory.buildCacheKey(spec)
@@ -867,7 +868,7 @@ object AudioCache {
      * [SimpleCache], which goes on believing in them until it next reads one.
      */
     suspend fun cachedSongs(): List<CachedSong> = withContext(Dispatchers.IO) {
-        if (!::cache.isInitialized) return@withContext emptyList()
+        if (!cacheReady) return@withContext emptyList()
         class Entry(
             val origin: Origin,
             val meta: ContentMetadata,
@@ -945,7 +946,7 @@ object AudioCache {
      * it off the main thread.
      */
     fun holds(mediaId: String): Boolean {
-        if (!::cache.isInitialized || mediaId.isBlank()) return false
+        if (!cacheReady || mediaId.isBlank()) return false
         return keysOf(mediaId).any { key -> cache.getCachedSpans(key).any { it.isCached } }
     }
 
@@ -963,7 +964,7 @@ object AudioCache {
      * @return how many entries went.
      */
     suspend fun remove(mediaId: String): Int = withContext(Dispatchers.IO) {
-        if (!::cache.isInitialized || mediaId.isBlank()) return@withContext 0
+        if (!cacheReady || mediaId.isBlank()) return@withContext 0
         playedIds.remove(mediaId)
         analysisHeads.remove(mediaId)
         analysisHeadsInFlight.remove(mediaId)
@@ -976,7 +977,7 @@ object AudioCache {
                 .onFailure { TrackLog.d(TAG, "cache entry $key still in use: ${it.message}", about = mediaId) }
         }
         TrackLog.d(TAG, "removed $removed cache entries at the listener's request", about = mediaId)
-        _contentsChanged.value++
+        _contentsChanged.update { it + 1 }
         removed
     }
 
@@ -1008,7 +1009,7 @@ object AudioCache {
      * several, and a manifest cached by mistake must not become a `.flac`.
      */
     fun completeCopyOf(mediaId: String): CompleteCopy? {
-        if (!::cache.isInitialized || mediaId.isBlank()) return null
+        if (!cacheReady || mediaId.isBlank()) return null
         return keysOf(mediaId)
             .filterNot { it.endsWith("#watch") }
             .mapNotNull { key ->
@@ -1087,7 +1088,7 @@ object AudioCache {
      * audio has done its job by then.
      */
     fun dropForeignEntries(keep: Set<String>) {
-        if (!::cache.isInitialized) return
+        if (!cacheReady) return
         scope.launch {
             var dropped = 0
             cache.keys.toList().forEach { key ->
@@ -1170,24 +1171,26 @@ object AudioCache {
      * Local file and content URIs bypass disk caching to prevent redundant writes.
      */
     fun playbackFactory(upstream: DataSource.Factory): DataSource.Factory = DataSource.Factory {
-        val cacheDs = cacheFactory(upstream).createDataSource()
         val upstreamDs = upstream.createDataSource()
         object : DataSource {
-            private var activeDs: DataSource = cacheDs
+            private var activeDs: DataSource = upstreamDs
+            private val listeners = mutableListOf<androidx.media3.datasource.TransferListener>()
 
             override fun addTransferListener(transferListener: androidx.media3.datasource.TransferListener) {
-                cacheDs.addTransferListener(transferListener)
+                if (transferListener !in listeners) listeners += transferListener
                 upstreamDs.addTransferListener(transferListener)
             }
 
             override fun open(dataSpec: DataSpec): Long {
                 val scheme = dataSpec.uri.scheme
-                activeDs = if (scheme == "file" || scheme == "content" ||
+                activeDs = if (!cacheReady || scheme == "file" || scheme == "content" ||
                     dataSpec.key?.startsWith(PODCAST_CACHE_KEY_PREFIX) == true
                 ) {
                     upstreamDs
                 } else {
-                    cacheDs
+                    cacheFactory(upstream).createDataSource().also { cached ->
+                        listeners.forEach(cached::addTransferListener)
+                    }
                 }
                 return activeDs.open(dataSpec)
             }
@@ -1614,7 +1617,7 @@ object AudioCache {
      *   [MAX_ALIGNMENT_HEAD_ROUNDS] rounds all came up short.
      */
     suspend fun awaitAnalysisHead(uri: Uri, timeoutMs: Long = 20_000L): Boolean {
-        if (!::cache.isInitialized) return false
+        if (!cacheReady) return false
         val videoId = uri.getQueryParameter("v") ?: return false
         if (alignmentHeadComplete(videoId)) return true
         val opus = AutomixAnalysisSource.opusUri(videoId).toUri()
@@ -1701,7 +1704,7 @@ object AudioCache {
         // Each of these gates used to stop a head dead with nothing in the
         // log to show for it: an unwired cache or upstream looked from the
         // outside exactly like a network that refuses everything.
-        if (!::cache.isInitialized) {
+        if (!cacheReady) {
             TrackLog.w(TAG, "analysis head for $uri not started: cache is not initialised")
             return
         }
@@ -1902,7 +1905,7 @@ object AudioCache {
      * before the bytes are.
      */
     fun contentLengthOf(uri: Uri): Long {
-        if (!::cache.isInitialized) return 0L
+        if (!cacheReady) return 0L
         val key = keyFactory.buildCacheKey(DataSpec(uri))
         return ContentMetadata.getContentLength(cache.getContentMetadata(key)).coerceAtLeast(0L)
     }
@@ -1917,7 +1920,7 @@ object AudioCache {
      * or when the cached region doesn't start at byte 0.
      */
     fun cachedPrefixBytes(uri: Uri): Long {
-        if (!::cache.isInitialized) return 0L
+        if (!cacheReady) return 0L
         val key = keyFactory.buildCacheKey(DataSpec(uri))
         // Probed over a fixed span rather than the content length. The length is
         // only recorded once something has *opened* the rendition, and the whole
@@ -1960,7 +1963,7 @@ object AudioCache {
      * where a shared beat grid would put every anchor seconds off.
      */
     fun renditionsOf(uri: Uri): List<Rendition> {
-        if (!::cache.isInitialized) return emptyList()
+        if (!cacheReady) return emptyList()
         val videoId = uri.getQueryParameter("v")
             ?: return listOfNotNull(renditionFor(keyFactory.buildCacheKey(DataSpec(uri))))
         return renditionKeysFor(videoId)

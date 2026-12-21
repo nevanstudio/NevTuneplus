@@ -1303,4 +1303,5 @@ Project: NevTune+
     <string name="downloads_sort_title">标题</string>
     <string name="downloads_sort_artist">艺术家</string>
     <string name="downloads_sort_album">专辑</string>
+    <string name="download_folder_access_failed">无法保留对该下载文件夹的访问权限。请选择其他文件夹。</string>
 </resources>

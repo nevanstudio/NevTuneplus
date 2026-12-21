@@ -341,13 +341,7 @@ internal fun SettingsDetailRouteScreen(
         ActivityResultContracts.OpenDocumentTree(),
     ) { folder ->
         if (folder == null) return@rememberLauncherForActivityResult
-        runCatching {
-            context.contentResolver.takePersistableUriPermission(
-                folder,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-            )
-        }
-        AppSettings.setExportDownloadsFolderUri(folder.toString())
+        saveDownloadFolderSelection(context, folder)
     }
     val localMusicFolderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),

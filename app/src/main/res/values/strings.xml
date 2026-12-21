@@ -1153,4 +1153,5 @@ Project: NevTune+
     <string name="downloads_sort_title">Title</string>
     <string name="downloads_sort_artist">Artist</string>
     <string name="downloads_sort_album">Album</string>
+    <string name="download_folder_access_failed">Could not retain access to this download folder. Please choose another folder.</string>
 </resources>

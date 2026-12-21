@@ -1374,4 +1374,5 @@ Project: NevTune+
     <string name="downloads_sort_title">Название</string>
     <string name="downloads_sort_artist">Исполнитель</string>
     <string name="downloads_sort_album">Альбом</string>
+    <string name="download_folder_access_failed">Не удалось сохранить доступ к этой папке загрузок. Выберите другую папку.</string>
 </resources>

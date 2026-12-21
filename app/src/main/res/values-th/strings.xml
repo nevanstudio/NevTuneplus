@@ -1279,4 +1279,5 @@ Project: NevTune+
     <string name="downloads_sort_title">ชื่อเพลง</string>
     <string name="downloads_sort_artist">ศิลปิน</string>
     <string name="downloads_sort_album">อัลบั้ม</string>
+    <string name="download_folder_access_failed">ไม่สามารถคงสิทธิ์เข้าถึงโฟลเดอร์ดาวน์โหลดนี้ได้ โปรดเลือกโฟลเดอร์อื่น</string>
 </resources>

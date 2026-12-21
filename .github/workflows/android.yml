@@ -287,7 +287,7 @@ jobs:
             else
               MOBILE_APK="NevTune+ Mobile - $VERSION_NAME.apk"
             fi
-            copy_one app/build/outputs/apk/prod/release 'app-prod-release.apk' "$MOBILE_APK"
+            copy_one app/build/outputs/apk/prod/release 'NevTune+-prod-release.apk' "$MOBILE_APK"
             echo "1. $MOBILE_APK"
           fi
           if [ "$BUILD_TV" = "true" ]; then

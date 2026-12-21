@@ -20,6 +20,7 @@ import com.nevanstudio.nevtuneplus.data.sources.addon.SourceFormats
 import com.nevanstudio.nevtuneplus.data.settings.AudioQuality
 import com.nevanstudio.nevtuneplus.playback.audio.LosslessOutput
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -106,18 +107,17 @@ object SourceRegistry {
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-    /** Every configured source, enabled or not. */
-    val configs = MutableStateFlow<List<SourceConfig>>(emptyList())
+    /** Configurations and their matching instances are published together. */
+    internal data class Snapshot(
+        val configs: List<SourceConfig> = emptyList(),
+        val instances: Map<String, MusicSource> = emptyMap(),
+    )
 
-    /**
-     * Built instances, keyed by config id, rebuilt whenever [configs] changes.
-     *
-     * Held rather than constructed per call so that a source with any warmed
-     * state — a module whose index has already been fetched — keeps it across
-     * tracks instead of re-probing on every resolve.
-     */
-    private var instances: Map<String, MusicSource> = emptyMap()
+    private val mutableState = MutableStateFlow(Snapshot())
+    internal val state = mutableState.asStateFlow()
+    private val configs: List<SourceConfig> get() = state.value.configs
 
+    @Synchronized
     fun init(context: Context) {
         initStarted = true
         try {
@@ -206,21 +206,28 @@ object SourceRegistry {
      */
     fun active(): List<MusicSource> {
         ensureInitialized()
-        return enabledConfigs(configs.value)
+        return active(state.value)
+    }
+
+    private fun active(snapshot: Snapshot): List<MusicSource> =
+        enabledConfigs(snapshot.configs)
             // Not in the walk at all while it would be refused anyway: an addon
             // that asked for a lossless output costs nothing — not even a timed
             // out search — while there isn't one. See [SourceConfig.checkValidLossless].
             .filterNot { it.awaitsLosslessOutput }
             .sortedBy { it.kind.rank }
-            .mapNotNull { instances[it.id] }
-    }
+            .mapNotNull { snapshot.instances[it.id] }
 
     /**
      * [active], minus the addons whose manifest said `allowDownloads: 0`. A
      * download walks this instead, so the next source in line serves it.
      */
-    fun activeForDownload(): List<MusicSource> =
-        active().filter { config(it.configId)?.allowDownloads != false }
+    fun activeForDownload(): List<MusicSource> {
+        ensureInitialized()
+        val snapshot = state.value
+        val configsById = snapshot.configs.associateBy { it.id }
+        return active(snapshot).filter { configsById[it.configId]?.allowDownloads != false }
+    }
 
     /**
      * Records what an addon's manifest said about downloads and lossless
@@ -230,6 +237,7 @@ object SourceRegistry {
      * because nothing about where it points has changed, and this is called
      * from inside that source's own requests.
      */
+    @Synchronized
     fun updatePolicy(configId: String, allowDownloads: Boolean, checkValidLossless: Boolean) {
         val current = config(configId) ?: return
         if (current.allowDownloads == allowDownloads && current.checkValidLossless == checkValidLossless) return
@@ -239,7 +247,7 @@ object SourceRegistry {
                 "checkValidLossless=$checkValidLossless",
         )
         publish(
-            configs.value.map {
+            configs.map {
                 if (it.id == configId) it.copy(allowDownloads = allowDownloads, checkValidLossless = checkValidLossless) else it
             },
         )
@@ -266,11 +274,11 @@ object SourceRegistry {
         return active().filter { ceiling.permits(it.kind) }
     }
 
-    fun instance(configId: String): MusicSource? = instances[configId]
+    fun instance(configId: String): MusicSource? = state.value.instances[configId]
 
     fun config(configId: String): SourceConfig? {
         ensureInitialized()
-        return configs.value.firstOrNull { it.id == configId }
+        return configs.firstOrNull { it.id == configId }
     }
 
     /**
@@ -284,18 +292,20 @@ object SourceRegistry {
      * duplicate work already on the wire.
      */
     fun clearCompletedAddonTrackCalls() {
-        instances.values
+        state.value.instances.values
             .filterIsInstance<AddonSource>()
             .forEach(AddonSource::clearCompletedTrackCalls)
     }
 
     // ── Editing ─────────────────────────────────────────────────────────
 
-    fun add(config: SourceConfig) = publish(configs.value + config.tidied())
+    @Synchronized
+    fun add(config: SourceConfig) = publish(configs + config.tidied())
 
+    @Synchronized
     fun update(config: SourceConfig) =
         config.tidied().let { tidied ->
-            publish(configs.value.map { if (it.id == tidied.id) tidied else it })
+            publish(configs.map { if (it.id == tidied.id) tidied else it })
         }
 
     /**
@@ -312,10 +322,11 @@ object SourceRegistry {
     private fun SourceConfig.tidied(): SourceConfig =
         if (kind == SourceKind.ADDON) copy(baseUrl = AddonClient.normalizeBase(baseUrl)) else this
 
+    @Synchronized
     fun remove(configId: String) {
         val target = config(configId) ?: return
         if (target.kind in BUILT_IN_KINDS) return
-        publish(configs.value.filterNot { it.id == configId })
+        publish(configs.filterNot { it.id == configId })
     }
 
     /**
@@ -329,9 +340,10 @@ object SourceRegistry {
      * its own off position is worse than no switch, so it isn't offered one:
      * see [SourcesScreen][com.nevanstudio.nevtuneplus.ui.screens.SourcesScreen].
      */
+    @Synchronized
     fun setEnabled(configId: String, enabled: Boolean) {
         if (!enabled && config(configId)?.kind == SourceKind.YOUTUBE) return
-        publish(configs.value.map { if (it.id == configId) it.copy(enabled = enabled) else it })
+        publish(configs.map { if (it.id == configId) it.copy(enabled = enabled) else it })
     }
 
     /**
@@ -350,27 +362,29 @@ object SourceRegistry {
      * deleting the rest. Everything that is not an addon keeps its place, since
      * its rank is decided by its kind and is not the user's to set.
      */
+    @Synchronized
     fun reorderAddons(orderedIds: List<String>) {
-        val addons = configs.value.filter { it.kind.isUserAdded }
+        val addons = configs.filter { it.kind.isUserAdded }
         if (addons.size < 2) return
         val byId = addons.associateBy { it.id }
         val moved = orderedIds.mapNotNull(byId::get)
         val missed = addons.filterNot { config -> moved.any { it.id == config.id } }
         val reordered = moved + missed
         if (reordered.map { it.id } == addons.map { it.id }) return
-        publish(reordered + configs.value.filterNot { it.kind.isUserAdded })
+        publish(reordered + configs.filterNot { it.kind.isUserAdded })
     }
 
-    private fun publish(next: List<SourceConfig>, persist: Boolean = true) {
-        configs.value = next
+    @Synchronized
+    internal fun publish(next: List<SourceConfig>, persist: Boolean = true) {
         // Rebuilt against the previous map so that an untouched source keeps
         // the instance it already had, rather than being replaced by an
         // identical-but-cold one every time an unrelated row is toggled.
-        val previous = instances
-        instances = next.associate { config ->
+        val previous = state.value.instances
+        val instances = next.associate { config ->
             val existing = previous[config.id]?.takeIf { it.configuredBy(config) }
             config.id to (existing ?: build(config))
         }
+        mutableState.value = Snapshot(next, instances)
         // Whatever the rebuild above left behind, told so. An addon that was
         // edited or removed is holding a manifest, a set of search answers and
         // a handful of stream URLs that all describe the server it used to
@@ -444,7 +458,7 @@ object SourceRegistry {
     fun duplicateOf(url: String, exceptId: String? = null): SourceConfig? {
         val wanted = canonicalUrl(url)
         if (wanted.isEmpty()) return null
-        return configs.value.firstOrNull { it.id != exceptId && canonicalUrl(it.baseUrl) == wanted }
+        return configs.firstOrNull { it.id != exceptId && canonicalUrl(it.baseUrl) == wanted }
     }
 
     /**

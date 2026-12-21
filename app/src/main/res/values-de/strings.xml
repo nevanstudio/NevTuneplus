@@ -1331,4 +1331,5 @@ Project: NevTune+
     <string name="downloads_sort_title">Titel</string>
     <string name="downloads_sort_artist">Interpret</string>
     <string name="downloads_sort_album">Album</string>
+    <string name="download_folder_access_failed">Der Zugriff auf diesen Download-Ordner konnte nicht dauerhaft gespeichert werden. Bitte wähle einen anderen Ordner.</string>
 </resources>

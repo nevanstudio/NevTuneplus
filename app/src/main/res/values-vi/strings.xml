@@ -1295,4 +1295,5 @@ Project: NevTune+
     <string name="downloads_sort_title">Tên bài</string>
     <string name="downloads_sort_artist">Nghệ sĩ</string>
     <string name="downloads_sort_album">Album</string>
+    <string name="download_folder_access_failed">Không thể duy trì quyền truy cập thư mục tải xuống này. Vui lòng chọn thư mục khác.</string>
 </resources>

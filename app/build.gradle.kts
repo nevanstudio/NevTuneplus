@@ -508,19 +508,19 @@ val verifyDevInstall = tasks.register("verifyDevInstall") {
 }
 tasks.matching { it.name == "installDevDebug" }.configureEach { finalizedBy(verifyDevInstall) }
 
-// Give locally built production phone APKs the same NevTune+ identity as the
-// release assets. The release workflow still selects the universal and ARM64
-// files by their ABI suffixes, then assigns the public versioned asset names.
-tasks.matching { it.name == "assembleProdRelease" }.configureEach {
-    val releaseApkDir = layout.buildDirectory.dir("outputs/apk/prod/release")
-    doLast {
-        val outputDir = releaseApkDir.get().asFile
-        outputDir.listFiles { file -> file.isFile && file.name.startsWith("app-prod-") && file.name.endsWith("-release.apk") }
-            ?.forEach { source ->
-                val target = source.resolveSibling(source.name.replaceFirst("app-prod-", "NevTune+-prod-"))
-                source.copyTo(target, overwrite = true)
-                logger.lifecycle("Copied production APK: ${target.name}")
-            }
+// Name APKs at packaging time so Gradle and its output metadata reference
+// the same branded file without creating a second copy.
+androidComponents.onVariants { variant ->
+    val apkName = when (variant.name) {
+        "devDebug" -> "NevTune+-dev-debug.apk"
+        "prodDebug" -> "NevTune+-prod-debug.apk"
+        "prodRelease" -> "NevTune+-prod-release.apk"
+        else -> null
+    }
+    if (apkName != null) {
+        variant.outputs.forEach { output ->
+            output.outputFileName.set(apkName)
+        }
     }
 }
 

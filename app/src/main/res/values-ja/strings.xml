@@ -1303,4 +1303,5 @@ Project: NevTune+
     <string name="downloads_sort_title">タイトル</string>
     <string name="downloads_sort_artist">アーティスト</string>
     <string name="downloads_sort_album">アルバム</string>
+    <string name="download_folder_access_failed">このダウンロードフォルダへのアクセスを保持できませんでした。別のフォルダを選択してください。</string>
 </resources>

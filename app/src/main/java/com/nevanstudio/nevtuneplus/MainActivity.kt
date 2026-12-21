@@ -6571,7 +6571,7 @@ LibraryScreen(
                 description = stringResource(R.string.jiosaavn_mismatch_warning),
                 confirmLabel = stringResource(R.string.enable_anyway),
                 onConfirm = {
-                    SourceRegistry.configs.value
+                    SourceRegistry.state.value.configs
                         .firstOrNull { it.kind == SourceKind.JIOSAAVN }
                         ?.let { SourceRegistry.setEnabled(it.id, true) }
                     confirmJioSaavn = false

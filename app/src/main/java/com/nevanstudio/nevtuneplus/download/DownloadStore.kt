@@ -17,6 +17,7 @@ import androidx.annotation.RequiresApi
 import com.nevanstudio.nevtuneplus.data.model.Song
 import java.io.File
 import java.io.OutputStream
+import java.security.MessageDigest
 import java.util.Locale
 
 /**
@@ -82,21 +83,57 @@ object DownloadStore {
     // ---- Naming -------------------------------------------------------------
 
     /**
-     * What the file is called: `Artist - Title.ext`.
+     * What the file is called: `Artist - Title [track ID digest].ext`.
      *
      * Artist first because a Music folder is sorted by name and nothing
      * else — no tags to group by — so leading with the artist is the only thing
      * that puts an album back together in the listing.
      */
     fun fileNameFor(song: Song, extension: String): String {
+        val stem = displayStem(song)
+        // Titles and artists are not unique. Include a stable identifier so a
+        // different track with the same display name cannot be adopted.
+        val digest = MessageDigest.getInstance("SHA-256").digest(song.videoId.toByteArray(Charsets.UTF_8))
+        val hex = "0123456789abcdef"
+        val id = buildString {
+            for (byte in digest.take(16)) {
+                val value = byte.toInt() and 0xff
+                append(hex[value ushr 4])
+                append(hex[value and 15])
+            }
+        }
+        return "${boundedStem(stem)} [$id].$extension"
+    }
+
+    /** Old names are used only to locate files whose track ID is already recorded. */
+    internal fun legacyFileNameFor(song: Song, extension: String): String =
+        "${displayStem(song).take(MAX_STEM_CHARS).trimEnd()}.$extension"
+
+    private fun displayStem(song: Song): String {
         val artist = sanitise(song.artist)
         val title = sanitise(song.title)
-        val stem = when {
+        return when {
             artist.isEmpty() -> title
             title.isEmpty() -> artist
             else -> "$artist - $title"
-        }.ifEmpty { song.videoId }
-        return "${stem.take(MAX_STEM_CHARS).trimEnd()}.$extension"
+        }.ifEmpty { sanitise(song.videoId).ifEmpty { "Track" } }
+    }
+
+    /** Leave room for the ID and extension within common 255-byte filename limits. */
+    private fun boundedStem(stem: String): String {
+        val result = StringBuilder()
+        var index = 0
+        var bytes = 0
+        while (index < stem.length && index < MAX_STEM_CHARS) {
+            val count = Character.charCount(stem.codePointAt(index))
+            val character = stem.substring(index, index + count)
+            val size = character.toByteArray(Charsets.UTF_8).size
+            if (bytes + size > 180) break
+            result.append(character)
+            bytes += size
+            index += count
+        }
+        return result.toString().trimEnd()
     }
 
     /**
@@ -152,16 +189,20 @@ object DownloadStore {
      * taps download twice gets two copies rather than being told they already
      * have one.
      */
-    fun existing(context: Context, name: String): Uri? =
+    fun existing(context: Context, name: String): Uri? {
         if (!AppSettings.exportDownloads.value) {
-            privateFile(context, name).takeIf { it.exists() }?.let(Uri::fromFile)
-        } else customTreeUri()?.let { treeUri ->
-            safDocumentEntry(context, treeUri, name)
-        } ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return privateFile(context, name).takeIf { it.exists() }?.let(Uri::fromFile)
+        }
+        // A missing file in the selected tree must remain a miss. Falling
+        // through here would adopt a file from the default Music folder.
+        val treeUri = customTreeUri()
+        if (treeUri != null) return safDocumentEntry(context, treeUri, name)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             mediaStoreEntry(context, name)
         } else {
             legacyFile(name).takeIf { it.exists() }?.let(Uri::fromFile)
         }
+    }
 
     private fun customTreeUri(): Uri? =
         AppSettings.exportDownloadsFolderUri.value.takeIf { it.isNotBlank() }?.toUri()
@@ -206,8 +247,8 @@ object DownloadStore {
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
             arrayOf(MediaStore.MediaColumns._ID),
             "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND " +
-                "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
-            arrayOf(name, "%$FOLDER%"),
+                "${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
+            arrayOf(name, "$relativePath/"),
             null,
         ) ?: return@runCatching null
         try {

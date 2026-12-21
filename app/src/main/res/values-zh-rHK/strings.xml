@@ -1266,4 +1266,5 @@ Project: NevTune+
     <string name="performance_override_warning_message">此裝置（%1$s）較適合 %2$s 模式。選擇 %3$s 可能會增加耗電、記憶體壓力或掉幀。</string>
     <string name="performance_override_apply">仍要使用 %1$s</string>
     <string name="performance_keep_recommended">保持 %1$s</string>
+    <string name="download_folder_access_failed">無法保留對此下載資料夾的存取權限。請選擇其他資料夾。</string>
 </resources>

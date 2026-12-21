@@ -1335,4 +1335,5 @@ Project: NevTune+
     <string name="downloads_sort_title">Título</string>
     <string name="downloads_sort_artist">Artista</string>
     <string name="downloads_sort_album">Álbum</string>
+    <string name="download_folder_access_failed">No se pudo conservar el acceso a esta carpeta de descargas. Elige otra carpeta.</string>
 </resources>

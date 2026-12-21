@@ -1303,4 +1303,5 @@ Project: NevTune+
     <string name="downloads_sort_title">Başlık</string>
     <string name="downloads_sort_artist">Sanatçı</string>
     <string name="downloads_sort_album">Albüm</string>
+    <string name="download_folder_access_failed">Bu indirme klasörüne erişim kalıcı olarak sağlanamadı. Lütfen başka bir klasör seçin.</string>
 </resources>

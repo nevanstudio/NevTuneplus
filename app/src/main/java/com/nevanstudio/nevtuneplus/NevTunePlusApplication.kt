@@ -101,22 +101,17 @@ open class NevTunePlusApplication : Application(), SingletonImageLoader.Factory 
         // PlaybackService shares this process, so seeding the cookie here means
         // stream resolution is authenticated from the first play onwards.
         authStore = AuthStore(this)
-        // Opened off the main thread, alongside everything below: none of these
-        // reads a setting or the session, and between them they are the slowest
-        // opens at startup — SourceRegistry's encrypted store most of all.
-        // Started only once [AuthStore] exists, because both encrypted stores
-        // share one keystore master key and a first launch must not have two
-        // threads racing to create it. Joined before onCreate returns, so
-        // nothing that runs after startup can see any of them half open.
-        val backgroundInit = thread(name = "startup-init") {
-            SourceRegistry.init(this)
-            AndroidStreamHooks.initInnerTubeX(this)
+        // Start optional components independently. An uncaught exception on a
+        // plain worker thread terminates the entire Android process.
+        thread(name = "startup-init") {
+            runStartupTask("SourceRegistry") { SourceRegistry.init(this) }
+            runStartupTask("InnerTubeX") { AndroidStreamHooks.initInnerTubeX(this) }
             // Its own directory: canvas clips are looping video, not audio, and
             // belong in a cache AudioCache's own limit and eviction policy were
             // never sized for. See CanvasCache's doc for why this one exists at
             // all — it is the fix for canvas clips re-fetching the same few
             // seconds of video from the network on every loop.
-            CanvasCache.init(this)
+            runStartupTask("CanvasCache") { CanvasCache.init(this) }
         }
         // Migration-safe: an old single cookie becomes the first encrypted
         // session, while newer installs restore the profile the listener chose.
@@ -189,7 +184,7 @@ open class NevTunePlusApplication : Application(), SingletonImageLoader.Factory 
         ArtistFacts.init(this)
         // One cache directory can only be opened once per process, and
         // PlaybackService shares this one — so it's opened here, not there.
-        AudioCache.init(this)
+        AudioCache.initAsync(this)
         // The offscreen WebView that mints a Spotify access token from the
         // listener's own session cookie needs a Context, and nothing in the
         // suspend call chain that reaches it (a track's canvas lookup) has
@@ -220,6 +215,14 @@ open class NevTunePlusApplication : Application(), SingletonImageLoader.Factory 
         // Do not block the UI thread during cold startup; allow background initialization
         // to complete concurrently so MainActivity and TvActivity draw their initial frames immediately.
         // SourceRegistry and CanvasCache are thread-safe and await initialization on demand.
+    }
+
+    private fun runStartupTask(name: String, task: () -> Unit) {
+        try {
+            task()
+        } catch (failure: Exception) {
+            android.util.Log.w("NevTunePlus", "$name initialization failed", failure)
+        }
     }
 
     /**

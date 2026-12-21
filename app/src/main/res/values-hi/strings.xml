@@ -1331,4 +1331,5 @@ Project: NevTune+
     <string name="downloads_sort_title">शीर्षक</string>
     <string name="downloads_sort_artist">कलाकार</string>
     <string name="downloads_sort_album">एल्बम</string>
+    <string name="download_folder_access_failed">इस डाउनलोड फ़ोल्डर का ऐक्सेस बनाए नहीं रखा जा सका। कृपया दूसरा फ़ोल्डर चुनें।</string>
 </resources>

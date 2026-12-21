@@ -592,9 +592,9 @@ object Downloads {
     /** Delete the file saved for [videoId] and forget it. */
     suspend fun delete(context: Context, videoId: String): Boolean = withContext(Dispatchers.IO) {
         synchronized(storageBudgetLock) {
-            val uri = _saved.value[videoId]?.toUri() ?: return@synchronized false
-            val deleted = DownloadStore.delete(context, uri)
-            if (deleted) forget(videoId)
+            val uri = _saved.value[videoId] ?: return@synchronized false
+            val deleted = DownloadStore.delete(context, uri.toUri())
+            if (deleted) forgetFile(uri)
             deleted
         }
     }
@@ -626,6 +626,16 @@ object Downloads {
 
     private fun forget(videoId: String) {
         record(saved = { it - videoId }, meta = { it - videoId })
+    }
+
+    /** Remove every alias of a file that was successfully deleted. */
+    private fun forgetFile(uri: String) {
+        synchronized(recordLock) {
+            val ids = downloadIdsForFile(uri, _saved.value, _savedMetadata.value)
+            if (ids.isNotEmpty()) {
+                record(saved = { it - ids }, meta = { it - ids })
+            }
+        }
     }
 
     /**
@@ -926,13 +936,13 @@ object Downloads {
      * finish at once now, and "read the map, add my track, store it back" run
      * from two threads loses one of the two tracks — silently, and permanently,
      * since this is the only record that a file was written. Both flows are
-     * updated compare-and-set, and the persist is serialised so the copy that
-     * reaches disk is never older than one already written.
+     * updated and persisted under the same lock so concurrent downloads cannot
+     * write an older snapshot after a newer one.
      */
     private fun record(
         saved: (Map<String, String>) -> Map<String, String>,
         meta: (Map<String, SavedSongMetadata>) -> Map<String, SavedSongMetadata>,
-    ) {
+    ) = synchronized(recordLock) {
         val savedMap = _saved.updateAndGet(saved)
         val metaMap = _savedMetadata.updateAndGet(meta)
         _fileChecks.value = metaMap.mapValues { (_, metadata) ->
@@ -941,12 +951,10 @@ object Downloads {
                 checkedAtMillis = metadata.fileCheckAtMillis,
             )
         }
-        if (!::prefs.isInitialized) return
-        synchronized(recordLock) {
-            prefs.edit {
-                    putString(KEY_SAVED, json.encodeToString(serializer, savedMap))
-                    .putString(KEY_SAVED_METADATA, json.encodeToString(metadataSerializer, metaMap))
-                }
+        if (!::prefs.isInitialized) return@synchronized
+        prefs.edit {
+            putString(KEY_SAVED, json.encodeToString(serializer, savedMap))
+                .putString(KEY_SAVED_METADATA, json.encodeToString(metadataSerializer, metaMap))
         }
     }
 
@@ -1230,6 +1238,15 @@ object Downloads {
         }
     }
 
+    private fun existingDownload(context: Context, track: Song, extension: String): Uri? {
+        DownloadStore.existing(context, DownloadStore.fileNameFor(track, extension))?.let { return it }
+        // Older files have no ID in their names. Only reuse one if this exact
+        // track already has a record pointing to it in the selected destination.
+        val recorded = _saved.value[track.videoId] ?: return null
+        val legacy = DownloadStore.existing(context, DownloadStore.legacyFileNameFor(track, extension))
+        return legacy?.takeIf { it.toString() == recorded }
+    }
+
     /**
      * Everything that has to be known before a byte can be asked for, and
      * nothing that touches the destination.
@@ -1275,7 +1292,7 @@ object Downloads {
         // for lossless with a transcode.
         if (quality.keepsLossless) {
             LOSSLESS_EXTENSIONS.firstNotNullOfOrNull { extension ->
-                DownloadStore.existing(context, DownloadStore.fileNameFor(track, extension))
+                existingDownload(context, track, extension)
             }?.let { uri ->
                 return@withContext Prepared(song.videoId, track, route = null, alreadyAt = uri)
             }
@@ -1343,7 +1360,7 @@ object Downloads {
         val route = plan.route ?: error("Nothing to download")
 
         val name = DownloadStore.fileNameFor(track, route.extension)
-        DownloadStore.existing(context, name)?.let { alreadyThere ->
+        existingDownload(context, track, route.extension)?.let { alreadyThere ->
             completeIfCurrent(id, claimToken) { remember(song, track, alreadyThere) }
             return
         }
@@ -1380,7 +1397,7 @@ object Downloads {
                     metadata = async { TrackMetadataEnricher.enrich(track) }
                 }
 
-                val alreadyThere = DownloadStore.existing(context, name)
+                val alreadyThere = existingDownload(context, track, route.extension)
                 if (alreadyThere != null) {
                     Log.d(TAG, "$name is already in Music; adopting it")
                     synchronized(storageBudgetLock) {
@@ -1881,6 +1898,16 @@ internal fun removeRetiringDownloadClaim(
     if (!claims.remove(claimToken)) return false
     if (claims.isEmpty()) retiring.remove(videoId)
     return true
+}
+
+/** Find aliases for a file, retaining IDs that have since been remapped. */
+internal fun downloadIdsForFile(
+    uri: String,
+    saved: Map<String, String>,
+    metadata: Map<String, SavedSongMetadata>,
+): Set<String> = buildSet {
+    saved.forEach { (id, file) -> if (file == uri) add(id) }
+    metadata.forEach { (id, song) -> if (id !in saved && song.uri == uri) add(id) }
 }
 
 @kotlinx.serialization.Serializable

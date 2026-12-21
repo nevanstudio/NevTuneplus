@@ -1358,4 +1358,5 @@ Project: NevTune+
     <string name="downloads_sort_title">Titre</string>
     <string name="downloads_sort_artist">Artiste</string>
     <string name="downloads_sort_album">Album</string>
+    <string name="download_folder_access_failed">Impossible de conserver l’accès à ce dossier de téléchargement. Choisissez un autre dossier.</string>
 </resources>

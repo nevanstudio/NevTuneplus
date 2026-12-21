@@ -1823,8 +1823,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch {
-            // Emptied from Settings while the folder sits open underneath.
-            AudioCache.contentsChanged.drop(1).collect {
+            // Also handle the initial value in case initialization finished
+            // before this observer started while the folder was already open.
+            AudioCache.contentsChanged.collect {
                 if (_detailStack.value.any { page -> page.browseId == CACHE_FOLDER_BROWSE_ID }) {
                     reloadLocalDetail(CACHE_FOLDER_BROWSE_ID)
                 }
