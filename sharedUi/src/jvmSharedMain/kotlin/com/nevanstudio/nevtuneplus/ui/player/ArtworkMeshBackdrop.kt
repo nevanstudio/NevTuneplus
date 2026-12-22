@@ -38,7 +38,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.nevanstudio.nevtuneplus.ui.graphics.ColorUtils
 import com.nevanstudio.nevtuneplus.ui.performance.LocalAdaptivePerformance
-import com.nevanstudio.nevtuneplus.ui.theme.LocalAmoledBlack
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
@@ -146,10 +145,6 @@ fun FullArtworkBlurBackdrop(
     image: ImageBitmap?,
     modifier: Modifier = Modifier,
 ) {
-    if (LocalAmoledBlack.current) {
-        Box(modifier.fillMaxSize().background(Color.Black))
-        return
-    }
     val imageAlpha by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (image != null) 1f else 0f,
         animationSpec = tween(320, easing = FastOutSlowInEasing),
