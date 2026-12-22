@@ -8,8 +8,10 @@ import android.content.Context
 import android.util.Log
 import com.nevanstudio.nevtuneplus.data.model.Song
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -17,6 +19,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -92,6 +97,36 @@ object ListeningStats {
     private val writer = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val writeLock = Mutex()
 
+    // Requests are enqueued while holding lock, in the same order as snapshots
+    // are taken. The consumer completes each write before starting the next.
+    private sealed interface WriteRequest {
+        data class Snapshot(val key: String, val bucket: StoredBucket, val generation: Long) : WriteRequest
+        data class Flush(val completion: CompletableDeferred<Unit>? = null) : WriteRequest
+    }
+
+    private val writes = Channel<WriteRequest>(Channel.UNLIMITED)
+    private var generation = 0L // guarded by lock
+    private val failedWrites = mutableMapOf<String, WriteRequest.Snapshot>() // guarded by writeLock
+
+    init {
+        writer.launch {
+            for (request in writes) {
+                writeLock.withLock {
+                    when (request) {
+                        is WriteRequest.Snapshot -> persistOrRetain(request)
+                        is WriteRequest.Flush -> {
+                            failedWrites.values.toList().forEach(::persistOrRetain)
+                            if (failedWrites.isEmpty()) request.completion?.complete(Unit)
+                            else request.completion?.completeExceptionally(
+                                java.io.IOException("Could not persist listening statistics"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /**
      * Bumped by every completed write and every import, so [summary] can tell
      * whether the answer it already has is still the answer.
@@ -111,7 +146,9 @@ object ListeningStats {
     )
 
     fun init(context: Context) {
-        directory = File(context.filesDir, DIRECTORY)
+        val location = File(context.filesDir, DIRECTORY)
+        recoverListeningDirectory(location)
+        directory = location
         // Opening a month means reading and parsing it, and the first thing to
         // ask for one is the playback sampler — on the main thread, a few
         // seconds into the first track. Done here instead, it has happened long
@@ -253,23 +290,30 @@ object ListeningStats {
      * than re-serialising a month every time a track ticks over.
      */
     fun flush() {
-        pending()?.let { (key, snapshot) -> writer.launch { write(key, snapshot) } }
+        if (!ready) return
+        synchronized(lock) {
+            enqueuePendingLocked()
+            check(writes.trySend(WriteRequest.Flush()).isSuccess)
+        }
     }
 
     /** As [flush], for a caller that is about to read back what it wrote. */
     private suspend fun flushAndAwait() {
-        pending()?.let { (key, snapshot) -> writer.launch { write(key, snapshot) }.join() }
+        if (!ready) return
+        val completion = CompletableDeferred<Unit>()
+        synchronized(lock) {
+            enqueuePendingLocked()
+            check(writes.trySend(WriteRequest.Flush(completion)).isSuccess)
+        }
+        completion.await()
     }
 
     /** The open month as bytes-to-be, or null when nothing has changed. */
-    private fun pending(): Pair<String, StoredBucket>? {
-        if (!ready) return null
-        return synchronized(lock) {
-            if (!dirty) return null
-            val bucket = open ?: return null
-            dirty = false
-            bucket.key to bucket.snapshot()
-        }
+    private fun enqueuePendingLocked() {
+        if (!dirty) return
+        val bucket = open ?: return
+        check(writes.trySend(WriteRequest.Snapshot(bucket.key, bucket.snapshot(), generation)).isSuccess)
+        dirty = false
     }
 
     /**
@@ -284,19 +328,27 @@ object ListeningStats {
      * Written aside and renamed, so a kill mid-write leaves the previous
      * month rather than a truncated one.
      */
-    private suspend fun write(key: String, snapshot: StoredBucket) = writeLock.withLock {
-        runCatching {
+    private fun persistOrRetain(request: WriteRequest.Snapshot) {
+        // A clear or restore invalidates snapshots already waiting in the channel.
+        if (synchronized(lock) { request.generation != generation }) return
+        val (key, snapshot) = request
+        try {
             directory.mkdirs()
             val file = File(directory, "$key.json")
             val temporary = File(directory, "$key.json.tmp")
             temporary.writeText(json.encodeToString(StoredBucket.serializer(), snapshot))
-            if (!temporary.renameTo(file)) {
-                // renameTo will not replace on some filesystems; the delete is
-                // the only thing standing between that and a .tmp per flush.
-                if (file.delete() && temporary.renameTo(file)) Unit else temporary.delete()
+            try {
+                Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
+            failedWrites.remove(key)
             version++
-        }.onFailure { Log.w(TAG, "Could not write listening bucket $key", it) }
+        } catch (failure: Exception) {
+            // Keep the newest failed snapshot, including months no longer open.
+            failedWrites[key] = request
+            Log.w(TAG, "Could not write listening bucket $key", failure)
+        }
     }
 
     /** The bucket for [month], loading or creating it and retiring the last one. */
@@ -305,10 +357,7 @@ object ListeningStats {
         open?.takeIf { it.key == key }?.let { return it }
         // The month rolled over mid-session. Whatever the last one still held
         // has to reach disk before it is dropped on the floor.
-        open?.let { previous ->
-            val stale = previous.snapshot()
-            writer.launch { write(previous.key, stale) }
-        }
+        enqueuePendingLocked()
         val loaded = read(key) ?: StoredBucket(month = key)
         return OpenBucket.of(key, loaded).also {
             open = it
@@ -510,6 +559,8 @@ object ListeningStats {
         if (!ready) return@withContext
         writeLock.withLock {
             synchronized(lock) {
+                generation++
+                failedWrites.clear()
                 open = null
                 dirty = false
                 directory.listFiles()?.forEach { file ->
@@ -530,23 +581,30 @@ object ListeningStats {
      * onto a new device, and two copies of the same month added together would
      * silently double every number on the page with no way to tell afterwards.
      */
-    fun importAll(buckets: List<StoredBucket>) {
-        if (!ready) return
-        synchronized(lock) {
-            open = null
-            dirty = false
-            directory.listFiles()?.forEach { it.delete() }
-            directory.mkdirs()
-            version++
-            cached = null
+    suspend fun importAll(buckets: List<StoredBucket>) = withContext(Dispatchers.IO) {
+        check(ready) { "Listening statistics have not been initialized" }
+        val parent = requireNotNull(directory.parentFile)
+        val staged = Files.createTempDirectory(parent.toPath(), "listening-restore-").toFile()
+        try {
+            val months = mutableSetOf<String>()
             buckets.forEach { bucket ->
-                val key = runCatching { YearMonth.parse(bucket.month).toString() }.getOrNull()
-                    ?: return@forEach
-                runCatching {
-                    File(directory, "$key.json")
-                        .writeText(json.encodeToString(StoredBucket.serializer(), bucket))
-                }.onFailure { Log.w(TAG, "Could not import bucket $key", it) }
+                val key = YearMonth.parse(bucket.month).toString()
+                require(months.add(key)) { "Duplicate listening month $key" }
+                File(staged, "$key.json").writeText(json.encodeToString(StoredBucket.serializer(), bucket))
             }
+            writeLock.withLock {
+                synchronized(lock) {
+                    replaceListeningDirectory(directory, staged)
+                    generation++
+                    failedWrites.clear()
+                    open = null
+                    dirty = false
+                    version++
+                    cached = null
+                }
+            }
+        } finally {
+            staged.deleteRecursively()
         }
     }
 
@@ -576,14 +634,18 @@ object ListeningStats {
     ) {
         fun snapshot() = StoredBucket(
             month = key,
-            tracks = tracks.values.toList(),
-            artists = artists.map { (key, entry) -> entry.copy(key = key) },
-            albums = albums.map { (key, entry) -> entry.copy(key = key) },
+            tracks = tracks.values.map { it.detachedCopy() },
+            artists = artists.map { (key, entry) ->
+                entry.detachedCopy(key)
+            },
+            albums = albums.map { (key, entry) ->
+                entry.detachedCopy(key)
+            },
             hours = hours.toList(),
             days = days.toMap(),
-            trackDays = trackDays.mapValues { it.value },
-            artistDays = artistDays.mapValues { it.value },
-            albumDays = albumDays.mapValues { it.value },
+            trackDays = trackDays.mapValues { it.value.copy() },
+            artistDays = artistDays.mapValues { it.value.copy() },
+            albumDays = albumDays.mapValues { it.value.copy() },
             dayHourPlays = dayHourPlays.mapValues { it.value.toList() },
         )
 
