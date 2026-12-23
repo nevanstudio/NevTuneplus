@@ -50,6 +50,13 @@ object SleepTimer {
         afterTrack.value = true
     }
 
+    /** Consume the timer only on a natural end, including a repeat. */
+    internal fun consumeAfterTrack(previousEnded: Boolean): Boolean {
+        if (!previousEnded || !afterTrack.value) return false
+        cancel()
+        return true
+    }
+
     fun cancel() {
         minutes.value = null
         deadline.value = null

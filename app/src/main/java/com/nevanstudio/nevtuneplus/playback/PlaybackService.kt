@@ -3575,6 +3575,11 @@ class PlaybackService : MediaLibraryService() {
                 activePodcastEpisode = null
             }
         }
+        // Handle natural endings before branching into music or podcast
+        // lifecycle handling. Both can be the next item in a mixed queue.
+        if (SleepTimer.consumeAfterTrack(previousEnded)) {
+            exoPlayer.pause()
+        }
         if (mediaItem?.isPodcastEpisode == true) {
             onPodcastBecameCurrent(mediaItem, previousEnded, reason, alreadyAudible, exoPlayer)
             return
@@ -3757,13 +3762,6 @@ class PlaybackService : MediaLibraryService() {
         // in between is Discord's own arithmetic.
         if (exoPlayer.isPlaying) pushDiscordPresence(exoPlayer)
 
-        // "Sleep after this song": the queue moving on by itself is the
-        // moment the track the user meant has finished. REPEAT counts
-        // too, or the timer would never fire with repeat-one on.
-        if (ended && SleepTimer.afterTrack.value) {
-            exoPlayer.pause()
-            SleepTimer.cancel()
-        }
         if (exoPlayer.isPlaying) registerCurrentPlay()
         savePlaybackState(exoPlayer)
         prefetchAround(exoPlayer)
