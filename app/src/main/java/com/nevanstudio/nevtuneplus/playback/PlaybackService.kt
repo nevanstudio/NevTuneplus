@@ -6529,29 +6529,21 @@ class PlaybackService : MediaLibraryService() {
         val saveData = AppSettings.dataSaverActive ||
             (AppSettings.meteredConnection.value == true && AppSettings.wifiOnlyHighQuality.value)
 
-        val targetBufferBytes = when {
-            saveData -> 2 * 1024 * 1024
-            isLowRam -> 4 * 1024 * 1024
-            else -> FAR_BUFFER_BYTES
-        }
-        val startPlaybackMs = if (isTv || isLowRam) 1_200 else 1_500
-        val resumePlaybackMs = if (isTv || isLowRam) 1_800 else RESUME_PLAYBACK_MS
-        val backBufferMs = if (isLowRam || saveData) 10 * 1000 else BACK_BUFFER_MS
-        val maxBufferMs = when {
-            saveData -> 45 * 1000
-            isLowRam -> 5 * 60 * 1000
-            else -> FAR_BUFFER_MS
-        }
+        val bufferConfig = resolvePlaybackBufferConfig(
+            isTv = isTv,
+            isLowRam = isLowRam,
+            saveData = saveData,
+        )
 
         return DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
-                /* maxBufferMs = */ maxBufferMs,
-                /* bufferForPlaybackMs = */ startPlaybackMs,
-                /* bufferForPlaybackAfterRebufferMs = */ resumePlaybackMs,
+                /* minBufferMs = */ bufferConfig.minBufferMs,
+                /* maxBufferMs = */ bufferConfig.maxBufferMs,
+                /* bufferForPlaybackMs = */ bufferConfig.startPlaybackMs,
+                /* bufferForPlaybackAfterRebufferMs = */ bufferConfig.resumePlaybackMs,
             )
-            .setTargetBufferBytes(targetBufferBytes)
-            .setBackBuffer(/* backBufferDurationMs = */ backBufferMs, /* retainBackBufferFromKeyframe = */ true)
+            .setTargetBufferBytes(bufferConfig.targetBufferBytes)
+            .setBackBuffer(/* backBufferDurationMs = */ bufferConfig.backBufferMs, /* retainBackBufferFromKeyframe = */ true)
             .build()
     }
 
@@ -9285,22 +9277,22 @@ class PlaybackService : MediaLibraryService() {
         const val MIN_SILENCE_US = 1_000_000L
 
         /** Past any song, so the byte ceiling is what stops loading. */
-        const val FAR_BUFFER_MS = 15 * 60 * 1000
+        const val FAR_BUFFER_MS = PLAYBACK_FAR_BUFFER_MS
 
         /** ~6 minutes at 160kbps: a whole track, for all but the longest. */
-        const val FAR_BUFFER_BYTES = 8 * 1024 * 1024
+        const val FAR_BUFFER_BYTES = PLAYBACK_FAR_BUFFER_BYTES
 
         /**
          * A short nudge backwards, and no more: this shares the byte ceiling
          * above with the read-ahead it would otherwise starve.
          */
-        const val BACK_BUFFER_MS = 30 * 1000
+        const val BACK_BUFFER_MS = PLAYBACK_BACK_BUFFER_MS
 
         /** Enough to cover the decoder's own latency, not seconds of dead air. */
         const val START_PLAYBACK_MS = 2_000
 
         /** More room after a stall than at the start — see the load control. */
-        const val RESUME_PLAYBACK_MS = 2_500
+        const val RESUME_PLAYBACK_MS = PLAYBACK_RESUME_MS
 
         /**
          * Outer cap on stream resolution. Individual client calls and probes
@@ -9531,4 +9523,59 @@ class PlaybackService : MediaLibraryService() {
          */
         const val PARTY_QUEUE_ECHO_TIMEOUT_MS = 5_000L
     }
+}
+
+internal const val PLAYBACK_FAR_BUFFER_MS = 15 * 60 * 1000
+internal const val PLAYBACK_FAR_BUFFER_BYTES = 8 * 1024 * 1024
+internal const val PLAYBACK_BACK_BUFFER_MS = 30 * 1000
+internal const val PLAYBACK_RESUME_MS = 2_500
+/** Lower minimum buffer for Data Saver so Media3's maxBufferMs >= minBufferMs invariant holds. */
+internal const val DATA_SAVER_MIN_BUFFER_MS = 15 * 1000
+/** Maximum buffer for Data Saver (45s), capped below default to limit wasted mobile data. */
+internal const val DATA_SAVER_MAX_BUFFER_MS = 45 * 1000
+
+internal data class PlaybackBufferConfig(
+    val minBufferMs: Int,
+    val maxBufferMs: Int,
+    val startPlaybackMs: Int,
+    val resumePlaybackMs: Int,
+    val backBufferMs: Int,
+    val targetBufferBytes: Int,
+)
+
+/**
+ * Resolves ExoPlayer load-control thresholds for [PlaybackService].
+ * Keeps `minBufferMs <= maxBufferMs` across all profiles so Media3 never rejects Data Saver builds.
+ */
+internal fun resolvePlaybackBufferConfig(
+    isTv: Boolean,
+    isLowRam: Boolean,
+    saveData: Boolean,
+): PlaybackBufferConfig {
+    val targetBufferBytes = when {
+        saveData -> 2 * 1024 * 1024
+        isLowRam -> 4 * 1024 * 1024
+        else -> PLAYBACK_FAR_BUFFER_BYTES
+    }
+    val startPlaybackMs = if (isTv || isLowRam) 1_200 else 1_500
+    val resumePlaybackMs = if (isTv || isLowRam) 1_800 else PLAYBACK_RESUME_MS
+    val backBufferMs = if (isLowRam || saveData) 10 * 1000 else PLAYBACK_BACK_BUFFER_MS
+    val maxBufferMs = when {
+        saveData -> DATA_SAVER_MAX_BUFFER_MS
+        isLowRam -> 5 * 60 * 1000
+        else -> PLAYBACK_FAR_BUFFER_MS
+    }
+    val minBufferMs = when {
+        saveData -> DATA_SAVER_MIN_BUFFER_MS
+        else -> DefaultLoadControl.DEFAULT_MIN_BUFFER_MS
+    }.coerceAtMost(maxBufferMs)
+
+    return PlaybackBufferConfig(
+        minBufferMs = minBufferMs,
+        maxBufferMs = maxBufferMs,
+        startPlaybackMs = startPlaybackMs,
+        resumePlaybackMs = resumePlaybackMs,
+        backBufferMs = backBufferMs,
+        targetBufferBytes = targetBufferBytes,
+    )
 }
