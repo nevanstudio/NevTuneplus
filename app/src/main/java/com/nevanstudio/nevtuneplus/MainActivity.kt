@@ -3590,12 +3590,17 @@ DetailScreen(
                                 },
                                 onSectionItemClick = { item ->
                                     item.browseId?.let { id ->
+                                        val itemType = when {
+                                            id.startsWith("UC") -> BrowseType.ARTIST
+                                            id.startsWith("VL") || id.startsWith("PL") -> BrowseType.PLAYLIST
+                                            else -> BrowseType.ALBUM
+                                        }
                                         viewModel.openDetail(
                                             browseId = id,
                                             title = item.title,
                                             subtitle = item.subtitle,
                                             thumbnailUrl = item.thumbnailUrl,
-                                            type = BrowseType.ALBUM,
+                                            type = itemType,
                                             isExplicit = item.isExplicit,
                                         )
                                     }
@@ -3636,6 +3641,49 @@ DetailScreen(
                                     viewModel::toggleReleaseLibrary
                                 } else {
                                     null
+                                },
+                                onBack = goBack,
+                                onTogglePlayPause = togglePlayPause,
+                                onStartRadio = startRadio,
+                                onAddToQueue = addToQueue,
+                                onGoToAlbum = { id, title, thumb ->
+                                    viewModel.openDetail(
+                                        browseId = id,
+                                        title = title,
+                                        subtitle = "Album",
+                                        thumbnailUrl = thumb,
+                                        type = BrowseType.ALBUM,
+                                    )
+                                },
+                                onShareSong = { song ->
+                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, "https://music.youtube.com/watch?v=${song.videoId}")
+                                    }
+                                    context.startActivity(Intent.createChooser(sendIntent, song.title))
+                                },
+                                onShareArtist = {
+                                    if (page.browseId.startsWith("UC")) {
+                                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, "https://music.youtube.com/channel/${page.browseId}")
+                                        }
+                                        context.startActivity(Intent.createChooser(sendIntent, page.title))
+                                    }
+                                },
+                                onDownloadTopSongs = { topSongs ->
+                                    if (topSongs.isNotEmpty()) {
+                                        startDownload(
+                                            topSongs,
+                                            DownloadTarget(
+                                                id = page.browseId,
+                                                title = page.title,
+                                                subtitle = page.subtitle,
+                                                thumbnailUrl = page.thumbnailUrl,
+                                                playlist = false,
+                                            ),
+                                        )
+                                    }
                                 },
                                 songSort = songSort,
                                 folder = folder,
@@ -4110,6 +4158,9 @@ LibraryScreen(
                 modifier: Modifier = Modifier,
             ) {
                 val chromeIsLocalDetail = chromeDetail?.browseId.isDeviceFolder()
+                val chromeIsArtistMainPage = chromeDetail != null && !chromeIsLocalDetail &&
+                    chromeDetail.type == BrowseType.ARTIST && detailActiveShelf == null
+                if (chromeIsArtistMainPage) return
                 val chromeIsReleaseDetail = chromeDetail != null && !chromeIsLocalDetail &&
                     chromeDetail.type != BrowseType.ARTIST
                 val chromeIsDetailVisible = chromeDetail != null &&

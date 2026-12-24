@@ -326,6 +326,15 @@ fun DetailScreen(
     onLoadReleaseLibrary: ((String) -> Unit)? = null,
     /** Null where saving isn't offered — a guest. */
     onToggleReleaseLibrary: ((String) -> Unit)? = null,
+    /** Callbacks used by the redesigned ArtistScreen. Defaults keep other callers untouched. */
+    onBack: () -> Unit = {},
+    onTogglePlayPause: () -> Unit = {},
+    onStartRadio: (Song) -> Unit = {},
+    onAddToQueue: (Song) -> Unit = {},
+    onGoToAlbum: (String, String, String?) -> Unit = { _, _, _ -> },
+    onShareSong: (Song) -> Unit = {},
+    onShareArtist: () -> Unit = {},
+    onDownloadTopSongs: (List<Song>) -> Unit = {},
     /**
      * How the track list is ordered — the release's own running order by
      * default, or alphabetical. Owned by the caller rather than this page
@@ -511,6 +520,38 @@ fun DetailScreen(
         modifier = modifier.fillMaxSize(),
     ) { targetShelf ->
         if (targetShelf == null) {
+            if (isArtist && folder == null && reorder == null) {
+                ArtistScreen(
+                    page = page,
+                    songs = songs,
+                    currentSong = currentSong,
+                    isPlaying = isPlaying,
+                    appleArt = appleArt,
+                    signature = signature,
+                    canvas = canvas,
+                    listState = listState,
+                    contentPadding = contentPadding,
+                    releaseLibrary = releaseLibrary,
+                    onBack = onBack,
+                    onRetry = onRetry,
+                    onSongClick = onSongClick,
+                    onTogglePlayPause = onTogglePlayPause,
+                    onShuffle = onShuffle,
+                    onStartRadio = onStartRadio,
+                    onAddToQueue = onAddToQueue,
+                    onGoToAlbum = onGoToAlbum,
+                    onShareSong = onShareSong,
+                    onShareArtist = onShareArtist,
+                    onDownloadTopSongs = onDownloadTopSongs,
+                    onSectionItemClick = onSectionItemClick,
+                    onSectionItemLongPress = onSectionItemLongPress,
+                    onShowAllShelf = { onActiveShelfChange(it) },
+                    onToggleSubscription = onToggleSubscription,
+                    onGuestSaveClick = onGuestSaveClick,
+                    onToggleReleaseLibrary = onToggleReleaseLibrary,
+                )
+                return@AnimatedContent
+            }
             // An artist's photograph dissolves into [ArtworkPalette.wash]; a
             // release's sleeve sits framed on one flat colour with nothing to
             // dissolve, so it takes the same [ArtworkPalette.background] the
