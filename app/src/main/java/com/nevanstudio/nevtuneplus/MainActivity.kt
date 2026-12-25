@@ -3685,6 +3685,67 @@ DetailScreen(
                                         )
                                     }
                                 },
+                                likeStatuses = likeStatuses,
+                                downloadStatus = run {
+                                    val pageSongs = (page.songs as? UiState.Success)?.data.orEmpty()
+                                    val activeDownloads by Downloads.active.collectAsStateWithLifecycle()
+                                    val dlId = downloadIdFor(page.browseId)
+                                    when {
+                                        pageSongs.any { it.videoId in activeDownloads } ->
+                                            com.nevanstudio.nevtuneplus.ui.screens.ReleaseDownloadStatus.DOWNLOADING
+                                        dlId != null || (pageSongs.isNotEmpty() && pageSongs.all { it.videoId in savedDownloads }) ->
+                                            com.nevanstudio.nevtuneplus.ui.screens.ReleaseDownloadStatus.DOWNLOADED
+                                        else -> com.nevanstudio.nevtuneplus.ui.screens.ReleaseDownloadStatus.IDLE
+                                    }
+                                },
+                                onDownloadRelease = { relSongs ->
+                                    if (relSongs.isNotEmpty()) {
+                                        startDownload(
+                                            relSongs,
+                                            DownloadTarget(
+                                                id = page.browseId,
+                                                title = page.title,
+                                                subtitle = page.subtitle,
+                                                thumbnailUrl = page.thumbnailUrl,
+                                                playlist = page.type == BrowseType.PLAYLIST,
+                                            ),
+                                        )
+                                    }
+                                },
+                                onRemoveDownload = {
+                                    val dlId = downloadIdFor(page.browseId) ?: page.browseId
+                                    scope.launch { Downloads.deleteCollection(context, dlId) }
+                                },
+                                onPlayNext = playNext,
+                                onAddSongsToQueue = addSongsToQueue,
+                                onToggleLikeSong = { song -> viewModel.toggleLike(song.videoId, song) },
+                                onAddToPlaylist = { song -> playlistTarget = song },
+                                onRetryTrackDownload = { song ->
+                                    startDownload(
+                                        listOf(song),
+                                        DownloadTarget(
+                                            id = page.browseId,
+                                            title = page.title,
+                                            subtitle = page.subtitle,
+                                            thumbnailUrl = page.thumbnailUrl,
+                                            playlist = page.type == BrowseType.PLAYLIST,
+                                        ),
+                                    )
+                                },
+                                onCancelTrackDownload = { song -> Downloads.cancel(song.videoId) },
+                                onShareRelease = {
+                                    val url = when {
+                                        page.browseId.startsWith("VL") -> "https://music.youtube.com/playlist?list=${page.browseId.removePrefix("VL")}"
+                                        page.browseId.startsWith("PL") -> "https://music.youtube.com/playlist?list=${page.browseId}"
+                                        page.browseId.startsWith("MPRE") -> "https://music.youtube.com/browse/${page.browseId}"
+                                        else -> "https://music.youtube.com/browse/${page.browseId}"
+                                    }
+                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, url)
+                                    }
+                                    context.startActivity(Intent.createChooser(sendIntent, page.title))
+                                },
                                 songSort = songSort,
                                 folder = folder,
                                 contentPadding = pagePadding,
@@ -4158,9 +4219,12 @@ LibraryScreen(
                 modifier: Modifier = Modifier,
             ) {
                 val chromeIsLocalDetail = chromeDetail?.browseId.isDeviceFolder()
-                val chromeIsArtistMainPage = chromeDetail != null && !chromeIsLocalDetail &&
-                    chromeDetail.type == BrowseType.ARTIST && detailActiveShelf == null
-                if (chromeIsArtistMainPage) return
+                val chromeIsRedesignedDetail = chromeDetail != null && !chromeIsLocalDetail &&
+                    detailActiveShelf == null &&
+                    (chromeDetail.type == BrowseType.ARTIST ||
+                        ((chromeDetail.type == BrowseType.ALBUM || chromeDetail.type == BrowseType.PLAYLIST) &&
+                            reorderTarget?.browseId != chromeDetail.browseId))
+                if (chromeIsRedesignedDetail) return
                 val chromeIsReleaseDetail = chromeDetail != null && !chromeIsLocalDetail &&
                     chromeDetail.type != BrowseType.ARTIST
                 val chromeIsDetailVisible = chromeDetail != null &&

@@ -33,20 +33,26 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -78,8 +84,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -117,6 +127,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -141,7 +152,10 @@ import com.nevanstudio.nevtuneplus.data.model.playingRowMatcher
 import com.nevanstudio.nevtuneplus.data.model.stableHomeShelfComposeKeys
 import com.nevanstudio.nevtuneplus.data.model.stableShelfComposeKeys
 import com.nevanstudio.nevtuneplus.data.settings.AppSettings
+import com.nevanstudio.nevtuneplus.data.stats.ArtistExtraMetadata
 import com.nevanstudio.nevtuneplus.data.stats.ArtistFacts
+import com.nevanstudio.nevtuneplus.data.stats.ArtistMetadataRepository
+import com.nevanstudio.nevtuneplus.data.stats.ArtistReleaseAlerts
 import com.nevanstudio.nevtuneplus.playback.QueueShuffle
 import com.nevanstudio.nevtuneplus.ui.animation.sharedArtworkModifier
 import com.nevanstudio.nevtuneplus.ui.components.MessageState
@@ -164,8 +178,11 @@ import kotlin.math.roundToInt
 
 private val HORIZONTAL_MARGIN = 20.dp
 private val HERO_HEIGHT_PHONE = 450.dp
-private val HERO_HEIGHT_TABLET = 480.dp
-private val TABLET_CONTENT_MAX_WIDTH = 760.dp
+private val HERO_HEIGHT_MEDIUM = 380.dp
+private val HERO_HEIGHT_EXPANDED_MAX = 560.dp
+private val MEDIUM_CONTENT_MAX_WIDTH = 680.dp
+private val EXPANDED_CONTENT_MAX_WIDTH = 1200.dp
+private val TABLET_CONTENT_MAX_WIDTH = 680.dp
 private val STICKY_MAX_WIDTH = 420.dp
 private val STICKY_TABLET_MAX_WIDTH = 680.dp
 
@@ -322,7 +339,7 @@ private fun Modifier.artistGlass(
     val base = clip(shape).let { mod ->
         if (canBlur) {
             mod.optimizedHazeEffect(
-                state = hazeState!!,
+                state = hazeState,
                 style = HazeBlurStyle {
                     backgroundColor(Color.Transparent)
                     colorEffects(listOf(HazeColorEffect.tint(fill)))
@@ -357,7 +374,7 @@ private fun Modifier.pressScale(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun ArtistScreen(
     page: DetailPage,
@@ -387,6 +404,8 @@ fun ArtistScreen(
     onToggleSubscription: (() -> Unit)?,
     onGuestSaveClick: (() -> Unit)?,
     onToggleReleaseLibrary: ((String) -> Unit)?,
+    onSongSwipe: (Song) -> Unit = {},
+    onRefresh: () -> Unit = onRetry,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -399,30 +418,38 @@ fun ArtistScreen(
     val blurEnabled = !reduceBlur
     val shuffleEnabled by QueueShuffle.enabled.collectAsStateWithLifecycle()
 
-    // Real cached / Last.fm genre (never guessed or invented)
+    // Real cached / Last.fm genre + MusicBrainz origin, debut year & fallback genre (never invented)
     val factsRevision by ArtistFacts.revision.collectAsStateWithLifecycle()
+    var extraMeta by remember(page.browseId, page.title) {
+        mutableStateOf<ArtistExtraMetadata?>(ArtistMetadataRepository.cached(page.title))
+    }
     LaunchedEffect(page.title) {
-        if (page.title.isNotBlank()) ArtistFacts.noticed(page.title)
+        if (page.title.isNotBlank()) {
+            ArtistFacts.noticed(page.title)
+            extraMeta = ArtistMetadataRepository.fetchFor(context, page.title) ?: extraMeta
+        }
     }
-    val artistGenre = remember(page.title, factsRevision) {
+    val artistGenre = remember(page.title, factsRevision, extraMeta) {
         ArtistFacts.genresFor(page.title).firstOrNull()?.takeIf { it.isNotBlank() }
+            ?: extraMeta?.genre?.takeIf { it.isNotBlank() }
     }
+    val artistOrigin = extraMeta?.origin?.takeIf { it.isNotBlank() }
+    val artistDebut = extraMeta?.debutYear?.takeIf { it.isNotBlank() }
 
-    // Per-artist notification bell persistence
-    val prefs = remember(context) {
-        context.applicationContext.getSharedPreferences(PREFS_ARTIST_NOTIFICATIONS, Context.MODE_PRIVATE)
-    }
+    // Per-artist notification bell backed by WorkManager periodic release checks
     var notifyEnabled by remember(page.browseId) {
-        mutableStateOf(
-            prefs.getStringSet(PREFS_KEY_NOTIFY_IDS, emptySet())?.contains(page.browseId) == true,
-        )
+        mutableStateOf(ArtistReleaseAlerts.isEnabled(context, page.browseId))
     }
-    fun toggleNotify(): Boolean {
+    fun toggleNotify(latestReleaseId: String?): Boolean {
         val next = !notifyEnabled
         notifyEnabled = next
-        val current = prefs.getStringSet(PREFS_KEY_NOTIFY_IDS, emptySet())?.toMutableSet() ?: mutableSetOf()
-        if (next) current.add(page.browseId) else current.remove(page.browseId)
-        prefs.edit().putStringSet(PREFS_KEY_NOTIFY_IDS, current).apply()
+        ArtistReleaseAlerts.setEnabled(
+            context = context,
+            browseId = page.browseId,
+            artistName = page.title,
+            enabled = next,
+            latestReleaseId = latestReleaseId,
+        )
         haptics.play(if (next) Haptic.ToggleOn else Haptic.ToggleOff)
         return next
     }
@@ -438,6 +465,12 @@ fun ArtistScreen(
             delay(TOAST_DURATION_MS)
             toast = null
         }
+    }
+
+    // Pull-to-refresh state
+    var isRefreshing by remember { mutableStateOf(false) }
+    LaunchedEffect(page.songs) {
+        if (page.songs !is UiState.Loading) isRefreshing = false
     }
 
     // Song more-actions sheet & Artist more sheet & Top songs "Show all" sheet
@@ -578,31 +611,42 @@ fun ArtistScreen(
     val backdropHazeState = remember { HazeState() }
     val scrollHazeState = remember { HazeState() }
 
-    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val statusBarTop = WindowInsets.statusBars.union(WindowInsets.displayCutout).asPaddingValues().calculateTopPadding()
+    val safeStart = WindowInsets.displayCutout.asPaddingValues().calculateLeftPadding(LayoutDirection.Ltr)
+    val safeEnd = WindowInsets.displayCutout.asPaddingValues().calculateRightPadding(LayoutDirection.Ltr)
     val density = LocalDensity.current
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(tokens.background),
+            .background(tokens.background)
+            .padding(start = safeStart, end = safeEnd),
     ) {
-        val isTablet = maxWidth >= 600.dp
+        val isExpanded = maxWidth >= 840.dp
+        val isMedium = maxWidth in 600.dp..839.dp
+        val screenMaxHeight = maxHeight
+        val isTablet = isMedium || isExpanded
         val isCompact = maxWidth < 360.dp
+        val horizontalMargin = when {
+            isExpanded -> 40.dp
+            isMedium -> 28.dp
+            else -> HORIZONTAL_MARGIN
+        }
         val heroHeight = when {
             maxHeight < 520.dp -> (maxHeight * 0.65f).coerceAtLeast(280.dp)
-            isTablet -> minOf(HERO_HEIGHT_TABLET, maxHeight * 0.54f)
+            isMedium -> HERO_HEIGHT_MEDIUM
             else -> HERO_HEIGHT_PHONE
         }
-        val contentMaxWidth = if (isTablet) TABLET_CONTENT_MAX_WIDTH else Dp.Unspecified
+        val contentMaxWidth = if (isMedium) MEDIUM_CONTENT_MAX_WIDTH else Dp.Unspecified
         val stickyThresholdPx = with(density) { (heroHeight.value - STICKY_SCROLL_THRESHOLD_OFFSET_DP).coerceAtLeast(180f).dp.toPx() }
         val chipHighlightOffsetPx = with(density) { 170.dp.toPx() }
         val chipScrollOffsetPx = with(density) { (statusBarTop + 76.dp).toPx() }.roundToInt()
 
         // Track scroll position for sticky header & active chip
-        val showStickyHeader by remember(listState, stickyThresholdPx) {
+        val showStickyHeader by remember(listState, stickyThresholdPx, isExpanded) {
             derivedStateOf {
-                listState.firstVisibleItemIndex > 0 ||
-                    listState.firstVisibleItemScrollOffset > stickyThresholdPx
+                !isExpanded && (listState.firstVisibleItemIndex > 0 ||
+                    listState.firstVisibleItemScrollOffset > stickyThresholdPx)
             }
         }
 
@@ -627,6 +671,14 @@ fun ArtistScreen(
         }
 
         // ── Layer 1: Background + Ambient Accent Glows (blurred source for cards inside LazyColumn) ──
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = {
+                isRefreshing = true
+                onRefresh()
+            },
+            modifier = Modifier.fillMaxSize(),
+        ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -645,56 +697,354 @@ fun ArtistScreen(
                 )
             }
 
-            // ── Layer 2: Scrollable page content ──
-            LazyColumn(
+            if (isExpanded) {
+                // ── EXPANDED: Two-pane layout (40% pinned hero, 60% scrolling content), max 1200dp centered ──
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                    Row(
+                        modifier = Modifier
+                            .widthIn(max = EXPANDED_CONTENT_MAX_WIDTH)
+                            .fillMaxSize(),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(0.40f)
+                                .fillMaxHeight()
+                                .padding(start = horizontalMargin, end = 20.dp, top = statusBarTop + 14.dp, bottom = contentPadding.calculateBottomPadding() + 20.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f, fill = false)
+                                    .heightIn(max = HERO_HEIGHT_EXPANDED_MAX)
+                                    .clip(RoundedCornerShape(GLASS_RADIUS_CARD)),
+                            ) {
+                                ArtistHero(
+                                    page = page,
+                                    heroArtUrl = heroArtUrl,
+                                    canvas = canvas,
+                                    heroHeight = minOf(screenMaxHeight - statusBarTop - 110.dp, HERO_HEIGHT_EXPANDED_MAX).coerceAtLeast(320.dp),
+                                    statusBarTop = 0.dp,
+                                    contentMaxWidth = Dp.Unspecified,
+                                    isCompact = false,
+                                    tokens = tokens,
+                                    hazeState = backdropHazeState,
+                                    blurEnabled = blurEnabled,
+                                    reduceMotion = reduceMotion,
+                                    onBack = { haptics.play(Haptic.Tap); onBack() },
+                                    onShare = handleCopyAndShareArtist,
+                                    onDownload = handleDownloadTop,
+                                    onMore = { haptics.play(Haptic.Tap); showArtistMenu = true },
+                                )
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            ArtistActionRow(
+                                isPlaying = isArtistPlaying,
+                                shuffleOn = shuffleEnabled,
+                                isFollowed = isFollowed,
+                                hasSongs = topSongs.isNotEmpty(),
+                                tokens = tokens,
+                                hazeState = backdropHazeState,
+                                blurEnabled = blurEnabled,
+                                reduceMotion = reduceMotion,
+                                onPlayToggle = handlePlayAll,
+                                onShuffleToggle = handleShuffleToggle,
+                                onRadio = handleStartArtistRadio,
+                                onFollowToggle = handleFollowToggle,
+                            )
+                        }
+
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.weight(0.60f).fillMaxHeight(),
+                            contentPadding = PaddingValues(
+                                top = statusBarTop + 16.dp,
+                                end = horizontalMargin,
+                                bottom = contentPadding.calculateBottomPadding() + 40.dp,
+                            ),
+                        ) {
+                            if (latestRelease != null) {
+                                item(key = "latest_release") {
+                                    val saved = latestRelease.browseId?.let { releaseLibrary[it]?.saved }
+                                    ArtistLatestReleaseCard(
+                                        item = latestRelease,
+                                        saved = saved,
+                                        tokens = tokens,
+                                        hazeState = backdropHazeState,
+                                        blurEnabled = blurEnabled,
+                                        reduceMotion = reduceMotion,
+                                        onClick = { haptics.play(Haptic.Tap); onSectionItemClick(latestRelease) },
+                                        onLongPress = onSectionItemLongPress?.let { { it(latestRelease) } },
+                                        onToggleSave = if (onToggleReleaseLibrary != null && latestRelease.browseId != null) {
+                                            {
+                                                val next = saved != true
+                                                haptics.play(if (next) Haptic.ToggleOn else Haptic.ToggleOff)
+                                                onToggleReleaseLibrary(latestRelease.browseId!!)
+                                                showToast(if (next) addedToLibraryMsg else removedFromLibraryMsg)
+                                            }
+                                        } else null,
+                                    )
+                                }
+                            }
+                            item(key = "s_popular") {
+                                when (val state = page.songs) {
+                                    is UiState.Loading -> ArtistTopSongsSkeleton(tokens = tokens)
+                                    is UiState.Error -> Box(Modifier.padding(bottom = SECTION_BOTTOM_SPACING)) {
+                                        MessageState(state.message, actionLabel = stringResource(R.string.try_again), onAction = onRetry)
+                                    }
+                                    is UiState.Success -> if (previewSongs.isNotEmpty()) {
+                                        Column(Modifier.padding(bottom = SECTION_BOTTOM_SPACING)) {
+                                            ArtistSectionHeader(
+                                                title = stringResource(R.string.top_songs),
+                                                tokens = tokens,
+                                                onShowAll = if (topSongs.size > TOP_SONGS_PREVIEW_COUNT) { { showAllSongsSheet = true } } else null,
+                                            )
+                                            Spacer(Modifier.height(SECTION_HEADER_GAP))
+                                            // Two-column Top songs on Expanded (rows 1-3 left, 4-5 right)
+                                            val leftSongs = previewSongs.take(3)
+                                            val rightSongs = previewSongs.drop(3)
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = HORIZONTAL_MARGIN),
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                verticalAlignment = Alignment.Top,
+                                            ) {
+                                                ArtistTopSongsSubCard(
+                                                    songs = leftSongs,
+                                                    startRank = 1,
+                                                    isCurrentRow = isCurrentRow,
+                                                    isPlaying = isPlaying,
+                                                    tokens = tokens,
+                                                    hazeState = backdropHazeState,
+                                                    blurEnabled = blurEnabled,
+                                                    reduceMotion = reduceMotion,
+                                                    modifier = Modifier.weight(1f),
+                                                    onRowClick = { song ->
+                                                        if (isCurrentRow(song)) {
+                                                            haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
+                                                            onTogglePlayPause()
+                                                        } else {
+                                                            haptics.play(Haptic.Resume)
+                                                            onSongClick(topSongs, topSongs.indexOf(song).coerceAtLeast(0))
+                                                        }
+                                                    },
+                                                    onRowMore = { song -> haptics.play(Haptic.Tap); menuSong = song },
+                                                    onRowSwipe = { song ->
+                                                        haptics.play(Haptic.Tap)
+                                                        onSongSwipe(song)
+                                                        showToast(context.getString(R.string.add_to_queue))
+                                                    },
+                                                )
+                                                if (rightSongs.isNotEmpty()) {
+                                                    ArtistTopSongsSubCard(
+                                                        songs = rightSongs,
+                                                        startRank = 4,
+                                                        isCurrentRow = isCurrentRow,
+                                                        isPlaying = isPlaying,
+                                                        tokens = tokens,
+                                                        hazeState = backdropHazeState,
+                                                        blurEnabled = blurEnabled,
+                                                        reduceMotion = reduceMotion,
+                                                        modifier = Modifier.weight(1f),
+                                                        onRowClick = { song ->
+                                                            if (isCurrentRow(song)) {
+                                                                haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
+                                                                onTogglePlayPause()
+                                                            } else {
+                                                                haptics.play(Haptic.Resume)
+                                                                onSongClick(topSongs, topSongs.indexOf(song).coerceAtLeast(0))
+                                                            }
+                                                        },
+                                                        onRowMore = { song -> haptics.play(Haptic.Tap); menuSong = song },
+                                                    onRowSwipe = { song ->
+                                                        haptics.play(Haptic.Tap)
+                                                        onSongSwipe(song)
+                                                        showToast(context.getString(R.string.add_to_queue))
+                                                    },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            itemsIndexed(items = classifiedShelves, key = { _, entry -> entry.key }) { _, entry ->
+                                val shelf = entry.shelf
+                                val isPlaylist = entry.kind == ArtistShelfKind.PLAYLISTS || entry.kind == ArtistShelfKind.FEATURED
+                                val isFans = entry.kind == ArtistShelfKind.FANS
+                                val cardSize = when (entry.kind) {
+                                    ArtistShelfKind.ALBUMS -> ALBUM_CARD_SIZE
+                                    ArtistShelfKind.SINGLES -> SINGLE_CARD_SIZE
+                                    ArtistShelfKind.FEATURED, ArtistShelfKind.PLAYLISTS -> PLAYLIST_CARD_SIZE
+                                    ArtistShelfKind.FANS -> FAN_AVATAR_SIZE
+                                    ArtistShelfKind.OTHER -> 156.dp
+                                }
+                                Column(Modifier.padding(bottom = SECTION_BOTTOM_SPACING)) {
+                                    ArtistSectionHeader(
+                                        title = shelf.title,
+                                        tokens = tokens,
+                                        horizontalPadding = HORIZONTAL_MARGIN,
+                                        onShowAll = if (shelf.items.size > 3) { { onShowAllShelf(shelf) } } else null,
+                                    )
+                                    Spacer(Modifier.height(SECTION_HEADER_GAP))
+                                    if (shelf.items.size <= 6) {
+                                        ArtistWrappingGrid(
+                                            items = shelf.items,
+                                            cardSize = cardSize,
+                                            isCircular = isFans,
+                                            showPlayBadge = isPlaylist,
+                                            horizontalPadding = HORIZONTAL_MARGIN,
+                                            tokens = tokens,
+                                            hazeState = backdropHazeState,
+                                            blurEnabled = blurEnabled,
+                                            reduceMotion = reduceMotion,
+                                            onItemClick = { item -> haptics.play(Haptic.Tap); onSectionItemClick(item) },
+                                            onItemLongPress = onSectionItemLongPress?.let { cb -> { item -> cb(item) } },
+                                        )
+                                    } else {
+                                        ArtistCarousel(
+                                            items = shelf.items,
+                                            cardSize = cardSize,
+                                            isCircular = isFans,
+                                            showPlayBadge = isPlaylist,
+                                            horizontalPadding = HORIZONTAL_MARGIN,
+                                            gap = if (isFans) FANS_CAROUSEL_GAP else CAROUSEL_GAP,
+                                            tokens = tokens,
+                                            hazeState = backdropHazeState,
+                                            blurEnabled = blurEnabled,
+                                            reduceMotion = reduceMotion,
+                                            onItemClick = { item -> haptics.play(Haptic.Tap); onSectionItemClick(item) },
+                                            onItemLongPress = onSectionItemLongPress?.let { cb -> { item -> cb(item) } },
+                                        )
+                                    }
+                                }
+                            }
+                            item(key = "s_about") {
+                                Column(Modifier.padding(bottom = SECTION_BOTTOM_SPACING)) {
+                                    ArtistSectionHeader(title = stringResource(R.string.artist_about), tokens = tokens)
+                                    Spacer(Modifier.height(SECTION_HEADER_GAP))
+                                    val facts = buildList {
+                                        artistGenre?.let { add(ArtistFact(stringResource(R.string.artist_genre), it)) }
+                                        artistOrigin?.let { add(ArtistFact(stringResource(R.string.artist_origin), it)) }
+                                        artistDebut?.let { add(ArtistFact(stringResource(R.string.artist_debut), it)) }
+                                    }
+                                    ArtistAboutCard(
+                                        artistName = page.title,
+                                        bannerUrl = heroArtUrl,
+                                        bio = page.description?.takeIf { it.isNotBlank() },
+                                        facts = facts,
+                                        isFollowed = isFollowed,
+                                        notifyEnabled = notifyEnabled,
+                                        signature = signature,
+                                        tokens = tokens,
+                                        hazeState = backdropHazeState,
+                                        blurEnabled = blurEnabled,
+                                        reduceMotion = reduceMotion,
+                                        onFollowToggle = handleFollowToggle,
+                                        onBellToggle = {
+                                            val enabled = toggleNotify(latestRelease?.browseId)
+                                            showToast(if (enabled) notifyOnMsg else notifyOffMsg)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 40.dp),
             ) {
-                // 1. Hero (full-bleed photo fading to background)
+                // 1. Hero (full-bleed photo fading to background; on Medium actions sit beside name)
                 item(key = "hero") {
-                    ArtistHero(
-                        page = page,
-                        heroArtUrl = heroArtUrl,
-                        canvas = canvas,
-                        heroHeight = heroHeight,
-                        statusBarTop = statusBarTop,
-                        contentMaxWidth = contentMaxWidth,
-                        isCompact = isCompact,
-                        tokens = tokens,
-                        hazeState = backdropHazeState,
-                        blurEnabled = blurEnabled,
-                        reduceMotion = reduceMotion,
-                        onBack = {
-                            haptics.play(Haptic.Tap)
-                            onBack()
-                        },
-                        onShare = handleCopyAndShareArtist,
-                        onDownload = handleDownloadTop,
-                        onMore = {
-                            haptics.play(Haptic.Tap)
-                            showArtistMenu = true
-                        },
-                    )
-                }
-
-                // 2. Action row (48dp tall, 10dp gaps)
-                item(key = "actions") {
-                    CenteredArtistContainer(maxWidth = contentMaxWidth) {
-                        ArtistActionRow(
-                            isPlaying = isArtistPlaying,
-                            shuffleOn = shuffleEnabled,
-                            isFollowed = isFollowed,
-                            hasSongs = topSongs.isNotEmpty(),
+                    if (isMedium) {
+                        Box(Modifier.fillMaxWidth()) {
+                            ArtistHero(
+                                page = page,
+                                heroArtUrl = heroArtUrl,
+                                canvas = canvas,
+                                heroHeight = heroHeight,
+                                statusBarTop = statusBarTop,
+                                contentMaxWidth = Dp.Unspecified,
+                                isCompact = false,
+                                tokens = tokens,
+                                hazeState = backdropHazeState,
+                                blurEnabled = blurEnabled,
+                                reduceMotion = reduceMotion,
+                                onBack = { haptics.play(Haptic.Tap); onBack() },
+                                onShare = handleCopyAndShareArtist,
+                                onDownload = handleDownloadTop,
+                                onMore = { haptics.play(Haptic.Tap); showArtistMenu = true },
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = horizontalMargin, bottom = 22.dp)
+                                    .widthIn(max = 320.dp),
+                            ) {
+                                ArtistActionRow(
+                                    isPlaying = isArtistPlaying,
+                                    shuffleOn = shuffleEnabled,
+                                    isFollowed = isFollowed,
+                                    hasSongs = topSongs.isNotEmpty(),
+                                    tokens = tokens,
+                                    hazeState = backdropHazeState,
+                                    blurEnabled = blurEnabled,
+                                    reduceMotion = reduceMotion,
+                                    onPlayToggle = handlePlayAll,
+                                    onShuffleToggle = handleShuffleToggle,
+                                    onRadio = handleStartArtistRadio,
+                                    onFollowToggle = handleFollowToggle,
+                                )
+                            }
+                        }
+                    } else {
+                        ArtistHero(
+                            page = page,
+                            heroArtUrl = heroArtUrl,
+                            canvas = canvas,
+                            heroHeight = heroHeight,
+                            statusBarTop = statusBarTop,
+                            contentMaxWidth = contentMaxWidth,
+                            isCompact = isCompact,
                             tokens = tokens,
                             hazeState = backdropHazeState,
                             blurEnabled = blurEnabled,
                             reduceMotion = reduceMotion,
-                            onPlayToggle = handlePlayAll,
-                            onShuffleToggle = handleShuffleToggle,
-                            onRadio = handleStartArtistRadio,
-                            onFollowToggle = handleFollowToggle,
+                            onBack = {
+                                haptics.play(Haptic.Tap)
+                                onBack()
+                            },
+                            onShare = handleCopyAndShareArtist,
+                            onDownload = handleDownloadTop,
+                            onMore = {
+                                haptics.play(Haptic.Tap)
+                                showArtistMenu = true
+                            },
                         )
+                    }
+                }
+
+                // 2. Action row (Compact only; Medium places it beside the name in hero)
+                if (!isMedium) {
+                    item(key = "actions") {
+                        CenteredArtistContainer(maxWidth = contentMaxWidth) {
+                            ArtistActionRow(
+                                isPlaying = isArtistPlaying,
+                                shuffleOn = shuffleEnabled,
+                                isFollowed = isFollowed,
+                                hasSongs = topSongs.isNotEmpty(),
+                                tokens = tokens,
+                                hazeState = backdropHazeState,
+                                blurEnabled = blurEnabled,
+                                reduceMotion = reduceMotion,
+                                onPlayToggle = handlePlayAll,
+                                onShuffleToggle = handleShuffleToggle,
+                                onRadio = handleStartArtistRadio,
+                                onFollowToggle = handleFollowToggle,
+                            )
+                        }
                     }
                 }
 
@@ -713,6 +1063,7 @@ fun ArtistScreen(
                                     haptics.play(Haptic.Select)
                                     val index = resolveItemIndex(
                                         targetKey = chip.itemKey,
+                                        hasActions = !isMedium,
                                         hasChips = true,
                                         hasLatestRelease = latestRelease != null,
                                         shelves = classifiedShelves,
@@ -805,6 +1156,11 @@ fun ArtistScreen(
                                             haptics.play(Haptic.Tap)
                                             menuSong = song
                                         },
+                                        onRowSwipe = { song ->
+                                            haptics.play(Haptic.Tap)
+                                            onSongSwipe(song)
+                                            showToast(context.getString(R.string.add_to_queue))
+                                        },
                                     )
                                 }
                             }
@@ -838,23 +1194,42 @@ fun ArtistScreen(
                                 } else null,
                             )
                             Spacer(Modifier.height(SECTION_HEADER_GAP))
-                            ArtistCarousel(
-                                items = shelf.items,
-                                cardSize = cardSize,
-                                isCircular = isFans,
-                                showPlayBadge = isPlaylist,
-                                horizontalPadding = if (isTablet) 28.dp else HORIZONTAL_MARGIN,
-                                gap = if (isFans) FANS_CAROUSEL_GAP else CAROUSEL_GAP,
-                                tokens = tokens,
-                                hazeState = backdropHazeState,
-                                blurEnabled = blurEnabled,
-                                reduceMotion = reduceMotion,
-                                onItemClick = { item ->
-                                    haptics.play(Haptic.Tap)
-                                    onSectionItemClick(item)
-                                },
-                                onItemLongPress = onSectionItemLongPress?.let { cb -> { item -> cb(item) } },
-                            )
+                            if (isTablet && shelf.items.size <= 6) {
+                                ArtistWrappingGrid(
+                                    items = shelf.items,
+                                    cardSize = cardSize,
+                                    isCircular = isFans,
+                                    showPlayBadge = isPlaylist,
+                                    horizontalPadding = if (isTablet) horizontalMargin else HORIZONTAL_MARGIN,
+                                    tokens = tokens,
+                                    hazeState = backdropHazeState,
+                                    blurEnabled = blurEnabled,
+                                    reduceMotion = reduceMotion,
+                                    onItemClick = { item ->
+                                        haptics.play(Haptic.Tap)
+                                        onSectionItemClick(item)
+                                    },
+                                    onItemLongPress = onSectionItemLongPress?.let { cb -> { item -> cb(item) } },
+                                )
+                            } else {
+                                ArtistCarousel(
+                                    items = shelf.items,
+                                    cardSize = cardSize,
+                                    isCircular = isFans,
+                                    showPlayBadge = isPlaylist,
+                                    horizontalPadding = if (isTablet) horizontalMargin else HORIZONTAL_MARGIN,
+                                    gap = if (isFans) FANS_CAROUSEL_GAP else CAROUSEL_GAP,
+                                    tokens = tokens,
+                                    hazeState = backdropHazeState,
+                                    blurEnabled = blurEnabled,
+                                    reduceMotion = reduceMotion,
+                                    onItemClick = { item ->
+                                        haptics.play(Haptic.Tap)
+                                        onSectionItemClick(item)
+                                    },
+                                    onItemLongPress = onSectionItemLongPress?.let { cb -> { item -> cb(item) } },
+                                )
+                            }
                         }
                     }
                 }
@@ -870,6 +1245,8 @@ fun ArtistScreen(
                             Spacer(Modifier.height(SECTION_HEADER_GAP))
                             val facts = buildList {
                                 artistGenre?.let { add(ArtistFact(stringResource(R.string.artist_genre), it)) }
+                                artistOrigin?.let { add(ArtistFact(stringResource(R.string.artist_origin), it)) }
+                                artistDebut?.let { add(ArtistFact(stringResource(R.string.artist_debut), it)) }
                             }
                             ArtistAboutCard(
                                 artistName = page.title,
@@ -885,7 +1262,7 @@ fun ArtistScreen(
                                 reduceMotion = reduceMotion,
                                 onFollowToggle = handleFollowToggle,
                                 onBellToggle = {
-                                    val enabled = toggleNotify()
+                                    val enabled = toggleNotify(latestRelease?.browseId)
                                     showToast(if (enabled) notifyOnMsg else notifyOffMsg)
                                 },
                             )
@@ -893,6 +1270,7 @@ fun ArtistScreen(
                     }
                 }
             }
+        }
         }
 
         // ── Layer 3: Floating Sticky Glass Header (52dp, radius 26dp) ──
@@ -1129,7 +1507,7 @@ fun ArtistScreen(
                     tokens = tokens,
                     onClick = {
                         showArtistMenu = false
-                        val enabled = toggleNotify()
+                        val enabled = toggleNotify(latestRelease?.browseId)
                         showToast(if (enabled) notifyOnMsg else notifyOffMsg)
                     },
                 )
@@ -1858,6 +2236,88 @@ private fun ArtistLatestReleaseCard(
 // ── 5. Top Songs Card ───────────────────────────────────────────────────────
 
 @Composable
+private fun ArtistTopSongsSubCard(
+    songs: List<Song>,
+    startRank: Int,
+    isCurrentRow: (Song) -> Boolean,
+    isPlaying: Boolean,
+    tokens: ArtistThemeTokens,
+    hazeState: HazeState,
+    blurEnabled: Boolean,
+    reduceMotion: Boolean,
+    modifier: Modifier = Modifier,
+    onRowClick: (Song) -> Unit,
+    onRowMore: (Song) -> Unit,
+    onRowSwipe: ((Song) -> Unit)? = null,
+) {
+    Column(
+        modifier = modifier
+            .artistGlass(
+                shape = RoundedCornerShape(GLASS_RADIUS_CARD),
+                fill = tokens.glassFill,
+                border = tokens.glassBorder,
+                hazeState = hazeState,
+                blurEnabled = blurEnabled,
+            )
+            .padding(8.dp),
+    ) {
+        songs.forEachIndexed { index, song ->
+            val current = isCurrentRow(song)
+            ArtistSongRow(
+                rank = startRank + index,
+                song = song,
+                isCurrent = current,
+                isPlaying = current && isPlaying,
+                tokens = tokens,
+                reduceMotion = reduceMotion,
+                onClick = { onRowClick(song) },
+                onMore = { onRowMore(song) },
+                onSwipe = onRowSwipe?.let { cb -> { cb(song) } },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ArtistWrappingGrid(
+    items: List<ShelfItem>,
+    cardSize: Dp,
+    isCircular: Boolean,
+    showPlayBadge: Boolean,
+    horizontalPadding: Dp,
+    tokens: ArtistThemeTokens,
+    hazeState: HazeState,
+    blurEnabled: Boolean,
+    reduceMotion: Boolean,
+    onItemClick: (ShelfItem) -> Unit,
+    onItemLongPress: ((ShelfItem) -> Unit)?,
+) {
+    FlowRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = horizontalPadding),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        items.forEach { item ->
+            ArtistCarouselCard(
+                item = item,
+                cardSize = cardSize,
+                isCircular = isCircular,
+                showPlayBadge = showPlayBadge,
+                tokens = tokens,
+                hazeState = hazeState,
+                blurEnabled = blurEnabled,
+                reduceMotion = reduceMotion,
+                onClick = { onItemClick(item) },
+                onLongPress = onItemLongPress?.let { { it(item) } },
+            )
+        }
+    }
+}
+
+@Composable
 private fun ArtistTopSongsCard(
     songs: List<Song>,
     isCurrentRow: (Song) -> Boolean,
@@ -1868,6 +2328,7 @@ private fun ArtistTopSongsCard(
     reduceMotion: Boolean,
     onRowClick: (Song) -> Unit,
     onRowMore: (Song) -> Unit,
+    onRowSwipe: ((Song) -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -1893,11 +2354,13 @@ private fun ArtistTopSongsCard(
                 reduceMotion = reduceMotion,
                 onClick = { onRowClick(song) },
                 onMore = { onRowMore(song) },
+                onSwipe = onRowSwipe?.let { cb -> { cb(song) } },
             )
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ArtistSongRow(
     rank: Int,
@@ -1908,95 +2371,133 @@ private fun ArtistSongRow(
     reduceMotion: Boolean,
     onClick: () -> Unit,
     onMore: () -> Unit,
+    onSwipe: (() -> Unit)? = null,
 ) {
     val rowShape = RoundedCornerShape(GLASS_RADIUS_SONG_ROW)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(rowShape)
-            .background(if (isCurrent) tokens.rowActiveFill else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier.width(RANK_COLUMN_WIDTH),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (isPlaying) {
-                ArtistEqualizerBars(color = tokens.accent, reduceMotion = reduceMotion)
-            } else {
-                Text(
-                    text = rank.toString(),
-                    color = if (isCurrent) tokens.accent else tokens.secondary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
-        Spacer(Modifier.width(10.dp))
-        AsyncImage(
-            model = song.artworkAt(ROW_ART_PX),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
+    val rowContent: @Composable () -> Unit = {
+        Row(
             modifier = Modifier
-                .size(SONG_COVER_SIZE)
-                .clip(RoundedCornerShape(GLASS_RADIUS_SONG_COVER))
-                .background(tokens.glassStrongFill),
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = song.title,
-                color = if (isCurrent) tokens.accent else tokens.onBackground,
-                fontSize = 16.sp,
-                lineHeight = 20.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(3.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                .fillMaxWidth()
+                .clip(rowShape)
+                .background(if (isCurrent) tokens.rowActiveFill else Color.Transparent)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier.width(RANK_COLUMN_WIDTH),
+                contentAlignment = Alignment.Center,
             ) {
-                if (song.isExplicit == true) {
-                    ArtistExplicitBadge(tokens)
+                if (isPlaying) {
+                    ArtistEqualizerBars(color = tokens.accent, reduceMotion = reduceMotion)
+                } else {
+                    Text(
+                        text = rank.toString(),
+                        color = if (isCurrent) tokens.accent else tokens.secondary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                    )
                 }
+            }
+            Spacer(Modifier.width(10.dp))
+            AsyncImage(
+                model = song.artworkAt(ROW_ART_PX),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(SONG_COVER_SIZE)
+                    .clip(RoundedCornerShape(GLASS_RADIUS_SONG_COVER))
+                    .background(tokens.glassStrongFill),
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
                 Text(
-                    text = song.artist,
-                    color = tokens.secondary,
-                    fontSize = 14.sp,
-                    lineHeight = 18.sp,
+                    text = song.title,
+                    color = if (isCurrent) tokens.accent else tokens.onBackground,
+                    fontSize = 16.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                Spacer(Modifier.height(3.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (song.isExplicit == true) {
+                        ArtistExplicitBadge(tokens)
+                    }
+                    Text(
+                        text = song.artist,
+                        color = tokens.secondary,
+                        fontSize = 14.sp,
+                        lineHeight = 18.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (!song.durationText.isNullOrBlank()) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = song.durationText!!,
+                    color = tokens.secondary,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .sizeIn(minWidth = 40.dp, minHeight = 44.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onMore),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = stringResource(R.string.more),
+                    tint = tokens.secondary,
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
-        if (!song.durationText.isNullOrBlank()) {
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = song.durationText!!,
-                color = tokens.secondary,
-                fontSize = 13.sp,
-                maxLines = 1,
-            )
-        }
-        Box(
-            modifier = Modifier
-                .sizeIn(minWidth = 40.dp, minHeight = 44.dp)
-                .clip(CircleShape)
-                .clickable(role = Role.Button, onClick = onMore),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.MoreVert,
-                contentDescription = stringResource(R.string.more),
-                tint = tokens.secondary,
-                modifier = Modifier.size(20.dp),
-            )
-        }
+    }
+    if (onSwipe != null) {
+        val swipeState = rememberSwipeToDismissBoxState(
+            confirmValueChange = { value ->
+                if (value == SwipeToDismissBoxValue.StartToEnd) {
+                    onSwipe()
+                }
+                false
+            },
+        )
+        SwipeToDismissBox(
+            state = swipeState,
+            enableDismissFromStartToEnd = true,
+            enableDismissFromEndToStart = false,
+            backgroundContent = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(rowShape)
+                        .background(tokens.accentTint)
+                        .padding(start = 16.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = tokens.accent,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            },
+            content = { rowContent() },
+        )
+    } else {
+        rowContent()
     }
 }
 
@@ -2696,11 +3197,13 @@ private fun classifyShelf(shelf: HomeShelf): ArtistShelfKind {
 
 private fun resolveItemIndex(
     targetKey: String,
+    hasActions: Boolean = true,
     hasChips: Boolean,
     hasLatestRelease: Boolean,
     shelves: List<ClassifiedShelf>,
 ): Int {
-    val keys = mutableListOf("hero", "actions")
+    val keys = mutableListOf("hero")
+    if (hasActions) keys.add("actions")
     if (hasChips) keys.add("chips")
     if (hasLatestRelease) keys.add("latest_release")
     keys.add("s_popular")

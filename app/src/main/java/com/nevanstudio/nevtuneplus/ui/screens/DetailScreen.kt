@@ -335,6 +335,18 @@ fun DetailScreen(
     onShareSong: (Song) -> Unit = {},
     onShareArtist: () -> Unit = {},
     onDownloadTopSongs: (List<Song>) -> Unit = {},
+    /** Callbacks & state used by the redesigned Album/Playlist ReleaseScreen. */
+    likeStatuses: Map<String, com.nevanstudio.nevtuneplus.data.model.LikeStatus> = emptyMap(),
+    downloadStatus: ReleaseDownloadStatus = ReleaseDownloadStatus.IDLE,
+    onDownloadRelease: (List<Song>) -> Unit = {},
+    onRemoveDownload: () -> Unit = {},
+    onPlayNext: (Song) -> Unit = {},
+    onAddSongsToQueue: (List<Song>) -> Unit = {},
+    onToggleLikeSong: (Song) -> Unit = {},
+    onAddToPlaylist: (Song) -> Unit = {},
+    onShareRelease: () -> Unit = {},
+    onRetryTrackDownload: (Song) -> Unit = {},
+    onCancelTrackDownload: (Song) -> Unit = {},
     /**
      * How the track list is ordered — the release's own running order by
      * default, or alphabetical. Owned by the caller rather than this page
@@ -549,6 +561,47 @@ fun DetailScreen(
                     onToggleSubscription = onToggleSubscription,
                     onGuestSaveClick = onGuestSaveClick,
                     onToggleReleaseLibrary = onToggleReleaseLibrary,
+                    onSongSwipe = onSongSwipe,
+                    onRefresh = onRetry,
+                )
+                return@AnimatedContent
+            }
+            if ((page.type == BrowseType.ALBUM || page.type == BrowseType.PLAYLIST) && folder == null && reorder == null) {
+                ReleaseScreen(
+                    page = page,
+                    songs = songs,
+                    currentSong = currentSong,
+                    isPlaying = isPlaying,
+                    palette = palette,
+                    canvas = canvas,
+                    listState = listState,
+                    contentPadding = contentPadding,
+                    likeStatuses = likeStatuses,
+                    downloadStatus = downloadStatus,
+                    onBack = onBack,
+                    onRetry = onRetry,
+                    onSongClick = onSongClick,
+                    onTogglePlayPause = onTogglePlayPause,
+                    onShuffle = onShuffle,
+                    onToggleLibrary = onToggleLibrary,
+                    onGuestSaveClick = onGuestSaveClick,
+                    onDownloadRelease = onDownloadRelease,
+                    onRemoveDownload = onRemoveDownload,
+                    onAddToQueue = onAddToQueue,
+                    onPlayNext = onPlayNext,
+                    onAddSongsToQueue = onAddSongsToQueue,
+                    onToggleLikeSong = onToggleLikeSong,
+                    onAddToPlaylist = onAddToPlaylist,
+                    onStartRadio = onStartRadio,
+                    onArtistClick = onArtistClick,
+                    onShareSong = onShareSong,
+                    onShareRelease = onShareRelease,
+                    onSectionItemClick = onSectionItemClick,
+                    onSectionItemLongPress = onSectionItemLongPress,
+                    onSongSwipe = onSongSwipe,
+                    onRefresh = onRetry,
+                    onRetryTrackDownload = onRetryTrackDownload,
+                    onCancelTrackDownload = onCancelTrackDownload,
                 )
                 return@AnimatedContent
             }
