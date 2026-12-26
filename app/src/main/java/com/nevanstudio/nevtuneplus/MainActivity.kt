@@ -190,6 +190,8 @@ import com.nevanstudio.nevtuneplus.ui.animation.LocalArtworkTransition
 import com.nevanstudio.nevtuneplus.ui.components.AccountProfileSelector
 import com.nevanstudio.nevtuneplus.ui.navigation.AppDestination
 import com.nevanstudio.nevtuneplus.ui.navigation.AppRoute
+import com.nevanstudio.nevtuneplus.ui.navigation.DetailSwipeTarget
+import com.nevanstudio.nevtuneplus.ui.navigation.pageSwipe
 import com.nevanstudio.nevtuneplus.ui.navigation.isSettingsFlowRoute
 import com.nevanstudio.nevtuneplus.ui.motion.MotionTokens
 import com.nevanstudio.nevtuneplus.ui.components.SpotifyImportAlert
@@ -760,6 +762,7 @@ private fun NevTunePlusApp(
     // The picker opened from the Library tab, where there is no track and
     // creating the playlist is the whole errand.
     var creatingPlaylist by remember { mutableStateOf(false) }
+    var shareCardRequest by remember { mutableStateOf<com.nevanstudio.nevtuneplus.ui.share.ShareCardRequest?>(null) }
     var showSpotifyImportDialog by remember { mutableStateOf(false) }
     // Which album or playlist the collection menu is open on, or null when it
     // is shut. One slot for every surface that can open it — the shelves on
@@ -1920,7 +1923,20 @@ private fun NevTunePlusApp(
         }
     }
     val onSongSwipe: (Song) -> Unit = { song ->
-        if (AppSettings.swipeToPlayNext.value) playNext(song) else addToQueue(song)
+        // Swiping an already explicitly queued track should not create another
+        // copy. Context and AutoPlay entries remain eligible for a user request.
+        val active = controller
+        val alreadyQueued = active != null && (active.currentMediaItemIndex + 1 until active.mediaItemCount).any { index ->
+            val queued = active.getMediaItemAt(index).toSongOrNull()
+            queued != null && queued.videoId == song.videoId && queued.queueTier == QueueTier.USER_QUEUE
+        }
+        if (alreadyQueued) {
+            showQueueNotice(resources.getString(R.string.song_already_queued))
+        } else if (AppSettings.swipeToPlayNext.value) {
+            playNext(song)
+        } else {
+            addToQueue(song)
+        }
     }
 
     /**
@@ -2302,7 +2318,12 @@ private fun NevTunePlusApp(
     }
     // Shared by the Library tab itself and by a shelf's "Show all" page, so a
     // card opens the same way from either.
-    val onLibraryItemClick: (ShelfItem) -> Unit = { item ->
+    val detailSwipeLists = remember { mutableMapOf<String, List<DetailSwipeTarget>>() }
+    fun rememberSwipeTargets(targets: List<DetailSwipeTarget>) {
+        val distinct = targets.distinctBy { it.id }
+        distinct.forEach { detailSwipeLists[it.id] = distinct }
+    }
+    fun openLibraryItem(item: ShelfItem) {
         item.browseId?.let { id ->
             if (id == SPOTIFY_BROWSE_ID) {
                 navigator.push(AppRoute.Spotify)
@@ -2327,6 +2348,20 @@ private fun NevTunePlusApp(
                 isExplicit = item.isExplicit,
             )
         }
+    }
+    val onLibraryItemClick: (ShelfItem) -> Unit = { item ->
+        val shelf = (navigator.visibleRoute() as? AppRoute.LibraryShowAll)?.shelf
+            ?.takeIf { row -> row.items.any { it.browseId == item.browseId } }
+            ?: (libraryState as? UiState.Success)?.data?.shelves
+                ?.firstOrNull { row -> row.items.any { it.browseId == item.browseId } }
+        shelf?.let {
+            rememberSwipeTargets(it.items.mapNotNull { sibling ->
+                val id = sibling.browseId ?: return@mapNotNull null
+                if (id == SPOTIFY_BROWSE_ID || id == DOWNLOADS_MANAGER_BROWSE_ID) return@mapNotNull null
+                DetailSwipeTarget(id) { openLibraryItem(sibling) }
+            })
+        }
+        openLibraryItem(item)
     }
     // Takes a list so a single tap on an album/playlist header can queue the
     // whole thing — the permission dance only needs to happen once for the
@@ -3568,6 +3603,28 @@ private fun NevTunePlusApp(
                             CompositionLocalProvider(LocalArtworkTransition provides artworkTransitionContext) {
 DetailScreen(
                                 page = page,
+                                modifier = Modifier.pageSwipe(
+                                    enabled = page.browseId == detail?.browseId &&
+                                        !isPreview && !detailSearching && reordering == null &&
+                                        folder?.state?.selecting != true &&
+                                        (folder != null || detailSwipeLists[page.browseId] != null),
+                                ) { step ->
+                                    if (folder != null) {
+                                        val tabs = com.nevanstudio.nevtuneplus.ui.screens.LocalFolderTab.entries
+                                        tabs.getOrNull(folder.state.tab.ordinal + step)?.let { folder.state.tab = it }
+                                    } else {
+                                        val targets = detailSwipeLists[page.browseId].orEmpty()
+                                        val index = targets.indexOfFirst { it.id == page.browseId }
+                                        val target = if (index >= 0) targets.getOrNull(index + step) else null
+                                        if (target != null && viewModel.closeDetail()) target.open()
+                                    }
+                                },
+                                onOpenFolderGroup = { group, groups ->
+                                    rememberSwipeTargets(groups.map { sibling ->
+                                        DetailSwipeTarget(sibling.browseId) { viewModel.openLocalGroup(sibling) }
+                                    })
+                                    viewModel.openLocalGroup(group)
+                                },
                                 currentSong = player.song,
                                 isPlaying = player.isPlaying,
                                 listState = pageDetailListState,
@@ -3590,6 +3647,22 @@ DetailScreen(
                                 },
                                 onSectionItemClick = { item ->
                                     item.browseId?.let { id ->
+                                        page.sections.firstOrNull { section ->
+                                            section.items.any { it.browseId == id }
+                                        }?.let { section ->
+                                            rememberSwipeTargets(section.items.mapNotNull { sibling ->
+                                                val siblingId = sibling.browseId ?: return@mapNotNull null
+                                                val siblingType = when {
+                                                    siblingId.startsWith("UC") -> BrowseType.ARTIST
+                                                    siblingId.startsWith("VL") || siblingId.startsWith("PL") -> BrowseType.PLAYLIST
+                                                    else -> BrowseType.ALBUM
+                                                }
+                                                DetailSwipeTarget(siblingId) {
+                                                    viewModel.openDetail(siblingId, sibling.title, sibling.subtitle,
+                                                        sibling.thumbnailUrl, siblingType, sibling.isExplicit)
+                                                }
+                                            })
+                                        }
                                         val itemType = when {
                                             id.startsWith("UC") -> BrowseType.ARTIST
                                             id.startsWith("VL") || id.startsWith("PL") -> BrowseType.PLAYLIST
@@ -3656,20 +3729,30 @@ DetailScreen(
                                     )
                                 },
                                 onShareSong = { song ->
-                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, "https://music.youtube.com/watch?v=${song.videoId}")
-                                    }
-                                    context.startActivity(Intent.createChooser(sendIntent, song.title))
+                                    shareCardRequest = com.nevanstudio.nevtuneplus.ui.share.ShareCardRequest(
+                                        initialKind = com.nevanstudio.nevtuneplus.ui.share.ShareCardKind.ARTIST,
+                                        songTitle = song.title,
+                                        artistName = song.artist,
+                                        albumName = song.albumName.orEmpty(),
+                                        artworkUrl = song.thumbnailUrl,
+                                        shareUrl = song.videoId.takeIf { it.isNotBlank() }?.let {
+                                            "https://music.youtube.com/watch?v=$it"
+                                        },
+                                    )
                                 },
                                 onShareArtist = {
-                                    if (page.browseId.startsWith("UC")) {
-                                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_TEXT, "https://music.youtube.com/channel/${page.browseId}")
-                                        }
-                                        context.startActivity(Intent.createChooser(sendIntent, page.title))
+                                    val lead = (page.songs as? UiState.Success)?.data?.firstOrNull()
+                                    val link = page.browseId.takeIf { it.startsWith("UC") }?.let {
+                                        "https://music.youtube.com/channel/$it"
                                     }
+                                    shareCardRequest = com.nevanstudio.nevtuneplus.ui.share.ShareCardRequest(
+                                        initialKind = com.nevanstudio.nevtuneplus.ui.share.ShareCardKind.ARTIST,
+                                        songTitle = lead?.title.orEmpty(),
+                                        artistName = page.title,
+                                        albumName = lead?.albumName.orEmpty(),
+                                        artworkUrl = lead?.thumbnailUrl ?: page.thumbnailUrl,
+                                        shareUrl = link,
+                                    )
                                 },
                                 onDownloadTopSongs = { topSongs ->
                                     if (topSongs.isNotEmpty()) {
@@ -4643,7 +4726,38 @@ LibraryScreen(
                                 reduceMotion = reducePlayerMotion,
                             )
                         }
-                        renderDestination(destination, artworkTransitionContext, listPadding, isPreview)
+                        val tab = destination as? AppDestination.Tab
+                        val swipeEnabled = !isPreview && tab != null &&
+                            mainAppDest == destination && outerStage == OuterStage.MainApp &&
+                            selectedMoodGenre == null && !isInteractiveBackActive &&
+                            !isCompletingInteractiveBack
+                        val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+                        Box(
+                            Modifier.fillMaxSize().then(
+                                if (swipeEnabled && tab != null) {
+                                    Modifier.pointerInput(tab.index, layoutDirection) {
+                                        var drag = 0f
+                                        detectHorizontalDragGestures(
+                                            onDragStart = { drag = 0f },
+                                            onDragCancel = { drag = 0f },
+                                            onDragEnd = {
+                                                com.nevanstudio.nevtuneplus.ui.navigation.tabAfterSwipe(
+                                                    current = tab.index,
+                                                    tabCount = tabs.size,
+                                                    dragPx = drag,
+                                                    thresholdPx = 56.dp.toPx(),
+                                                    isRtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl,
+                                                )?.let(onTabSelected)
+                                                drag = 0f
+                                            },
+                                            onHorizontalDrag = { _, amount -> drag += amount },
+                                        )
+                                    }
+                                } else Modifier,
+                            ),
+                        ) {
+                            renderDestination(destination, artworkTransitionContext, listPadding, isPreview)
+                        }
                     }
 
                     renderTopChrome(
@@ -5194,6 +5308,14 @@ LibraryScreen(
             }
         }
 
+        // ---- Share Card Composer (Artist & Track menu entry points) ----
+        shareCardRequest?.let { req ->
+            com.nevanstudio.nevtuneplus.ui.share.ShareCardSheet(
+                request = req,
+                onDismiss = { shareCardRequest = null },
+            )
+        }
+
         // ---- Share the Replay ----
         if (showReplayShare) {
             replay.summary?.takeUnless { it.isEmpty }?.let { summary ->
@@ -5251,12 +5373,19 @@ LibraryScreen(
                 )
             } ?: heldSong
             val share: () -> Unit = {
-                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, "https://music.youtube.com/watch?v=${song.videoId}")
+                val targetSong = song
+                dismissMenu {
+                    shareCardRequest = com.nevanstudio.nevtuneplus.ui.share.ShareCardRequest(
+                        initialKind = com.nevanstudio.nevtuneplus.ui.share.ShareCardKind.ARTIST,
+                        songTitle = targetSong.title,
+                        artistName = targetSong.artist,
+                        albumName = targetSong.albumName.orEmpty(),
+                        artworkUrl = targetSong.thumbnailUrl,
+                        shareUrl = targetSong.videoId.takeIf { it.isNotBlank() }?.let {
+                            "https://music.youtube.com/watch?v=$it"
+                        },
+                    )
                 }
-                context.startActivity(Intent.createChooser(sendIntent, song.title))
-                dismissMenu(null)
             }
             // Navigating has to take the player down with the sheet, or the
             // page it opens lands behind a still-covering player.

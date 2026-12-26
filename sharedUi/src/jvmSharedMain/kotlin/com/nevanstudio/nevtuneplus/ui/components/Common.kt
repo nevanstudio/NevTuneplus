@@ -6,26 +6,18 @@ import com.nevanstudio.nevtuneplus.ui.LocalPullToRefreshEnabled
 import com.nevanstudio.nevtuneplus.ui.AppUiHost
 import com.nevanstudio.nevtuneplus.ui.AppUi
 import com.nevanstudio.nevtuneplus.sharedui.resources.*
-import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import com.nevanstudio.nevtuneplus.ui.motion.MotionTokens
 import com.nevanstudio.nevtuneplus.ui.motion.microPressScale
 import com.nevanstudio.nevtuneplus.ui.performance.LocalAdaptivePerformance
 import com.nevanstudio.nevtuneplus.ui.player.PlayerSettings
-import com.nevanstudio.nevtuneplus.ui.player.MESH_CYCLE_MILLIS
-import com.nevanstudio.nevtuneplus.ui.player.MeshGradientBackground
-import com.nevanstudio.nevtuneplus.ui.player.WelcomeMeshPalettes
-import com.nevanstudio.nevtuneplus.ui.player.cyclingMeshPalette
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -52,23 +44,17 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.SwipeToDismissBoxState
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nevanstudio.nevtuneplus.ui.haptics.Haptic
 import com.nevanstudio.nevtuneplus.ui.haptics.rememberHaptics
-import kotlin.math.abs
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -378,12 +364,7 @@ fun SongRow(
     }
 }
 
-/**
- * Wraps content with a swipe gesture revealing [QueueSwipeBackground] that
- * triggers [onSwipeToQueue] when swiped past 45% of width and snaps back.
- * If [onSwipeToQueue] is null, renders [content] directly.
- */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Wraps a song row with a non-dismissing swipe action. */
 @Composable
 fun SwipeToQueueBox(
     onSwipeToQueue: (() -> Unit)?,
@@ -394,113 +375,14 @@ fun SwipeToQueueBox(
         content()
         return
     }
-
-    val haptics = rememberHaptics()
-    var boxWidth by remember { mutableFloatStateOf(0f) }
-
-    val currentOnSwipeToQueue by rememberUpdatedState(onSwipeToQueue)
-
-    // The state owns real anchors; completion is observed below and immediately reset,
-    // rather than vetoing a state change through the deprecated confirmValueChange hook.
-    val swipeState = rememberSwipeToDismissBoxState(
-        positionalThreshold = { distance -> distance * 0.45f },
-    )
-
-    // The row reveals "Queue" from the first pixel of the drag, but it only
-    // *commits* past 45% of the width — so without this the label is a promise
-    // the finger can't check. One light tick at the crossing is the whole point:
-    // let go now and it queues.
-    LaunchedEffect(swipeState, boxWidth) {
-        if (boxWidth <= 0f) return@LaunchedEffect
-        val armAt = boxWidth * 0.45f
-        var armed = false
-        snapshotFlow { try { swipeState.requireOffset() } catch (e: Exception) { 0f } }
-            .collect { offset ->
-                val travelled = abs(offset)
-                when {
-                    !armed && travelled >= armAt -> {
-                        armed = true
-                        haptics.play(Haptic.Tick)
-                    }
-                    // Silent, and with hysteresis: dragging back under the line
-                    // re-arms, but so does the spring-back after a successful
-                    // queue, and that must not buzz the same gesture twice.
-                    armed && travelled < armAt * 0.8f -> armed = false
-                }
-            }
-    }
-
-    // Commit only after the gesture has settled onto a dismiss anchor. A fast fling
-    // cannot queue early while the finger is still down, and every completed swipe resets.
-    LaunchedEffect(swipeState, boxWidth) {
-        if (boxWidth <= 0f) return@LaunchedEffect
-        snapshotFlow { swipeState.currentValue }
-            .collect { value ->
-                if (value != SwipeToDismissBoxValue.Settled) {
-                    val offset = try { swipeState.requireOffset() } catch (_: IllegalStateException) { 0f }
-                    if (abs(offset) >= boxWidth * 0.45f) {
-                        haptics.play(Haptic.Select)
-                        currentOnSwipeToQueue.invoke()
-                    }
-                    swipeState.reset()
-                }
-            }
-    }
-
-    SwipeToDismissBox(
-        state = swipeState,
-        modifier = modifier.onSizeChanged { boxWidth = it.width.toFloat() },
-        backgroundContent = { QueueSwipeBackground(swipeState) },
-    ) {
-        content()
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun QueueSwipeBackground(swipeState: SwipeToDismissBoxState) {
     val playNext by AppUi.host.swipeToPlayNext.collectAsStateWithLifecycle()
-    Row(
-        modifier = Modifier
-            .fillMaxSize()
-            .drawWithContent {
-                val offset = try { swipeState.requireOffset() } catch (e: Exception) { 0f }
-                if (offset > 0f) {
-                    clipRect(left = 0f, top = 0f, right = offset, bottom = size.height) {
-                        this@drawWithContent.drawContent()
-                    }
-                } else if (offset < 0f) {
-                    clipRect(left = size.width + offset, top = 0f, right = size.width, bottom = size.height) {
-                        this@drawWithContent.drawContent()
-                    }
-                }
-            }
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
-            .padding(horizontal = PAGE_GUTTER),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        QueueSwipeLabel(playNext)
-        QueueSwipeLabel(playNext)
-    }
-}
-
-@Composable
-private fun QueueSwipeLabel(playNext: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            if (playNext) Icons.AutoMirrored.Rounded.PlaylistPlay else Icons.AutoMirrored.Rounded.PlaylistAdd,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = stringResource(if (playNext) Res.string.play_next else Res.string.queue),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-        )
-    }
+    SwipeQueueRow(
+        onSwipe = onSwipeToQueue,
+        playNext = playNext,
+        accent = MaterialTheme.colorScheme.primary,
+        modifier = modifier,
+        content = content,
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -835,73 +717,6 @@ fun PullToRefresh(
         indicator = {},
     ) {
         content()
-    }
-}
-
-/**
- * The prompt atop Home while signed out: a card in the welcome pages' living
- * mesh, so the one thing Home asks of a signed-out listener looks like an
- * invitation from the app rather than a settings row that wandered in.
- *
- * Drawn white-on-colour in either theme, like Replay and the welcome — the
- * mesh is the card, and white type is what sits on colour.
- */
-@Composable
-fun SignInBanner(onSignIn: () -> Unit, modifier: Modifier = Modifier) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.98f else 1f, spring(stiffness = 900f), label = "signInScale")
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = PAGE_GUTTER, vertical = 8.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(RoundedCornerShape(22.dp))
-            .clickable(interactionSource = interaction, indication = null, onClick = onSignIn),
-    ) {
-        // A card is a few hundred dp the reader is looking straight at, which
-        // is the case the mesh lets keep moving — see its `continuous` note.
-        MeshGradientBackground(
-            palette = cyclingMeshPalette(WelcomeMeshPalettes),
-            modifier = Modifier.matchParentSize(),
-            continuous = true,
-            driftMillis = 6_000,
-            blurRadius = 36.dp,
-            colorFadeMillis = MESH_CYCLE_MILLIS,
-        )
-        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 18.dp)) {
-            Text(
-                text = stringResource(Res.string.sign_in_youtube_music),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.W800,
-                color = Color.White,
-            )
-            Spacer(Modifier.height(16.dp))
-            Row(
-                Modifier
-                    .clip(CircleShape)
-                    .background(Color.White)
-                    .padding(start = 16.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Image(
-                    painter = painterResource(Res.drawable.ic_google_g),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = stringResource(Res.string.sign_in_with_google),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.W700,
-                    color = Color.Black,
-                )
-            }
-        }
     }
 }
 

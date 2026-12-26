@@ -238,6 +238,7 @@ internal fun LazyListScope.localFolderItems(
     onSongClick: (List<Song>, Int) -> Unit,
     onSongLongPress: (Song) -> Unit,
     onSongSwipe: (Song) -> Unit,
+    onOpenGroup: (LocalGroup, List<LocalGroup>) -> Unit = { group, _ -> folder.onOpenGroup(group) },
 ) {
     item(key = "folder-tabs") {
         SegmentedControl(
@@ -281,7 +282,7 @@ internal fun LazyListScope.localFolderItems(
         if (folder.selectable) state.select(song) else onSongLongPress(song)
     }
     val groupClick: (LocalGroup) -> Unit = { group ->
-        if (state.selecting && group.type != BrowseType.OTHER) state.toggle(group) else folder.onOpenGroup(group)
+        if (state.selecting && group.type != BrowseType.OTHER) state.toggle(group) else onOpenGroup(group, groups)
     }
     val groupHold: (LocalGroup) -> Unit = { group ->
         if (folder.selectable && group.type != BrowseType.OTHER) state.select(group) else folder.onGroupLongPress(group)

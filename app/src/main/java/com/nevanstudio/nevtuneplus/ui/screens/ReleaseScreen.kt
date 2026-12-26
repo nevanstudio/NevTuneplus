@@ -97,12 +97,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -178,6 +175,7 @@ import com.nevanstudio.nevtuneplus.download.DownloadState
 import com.nevanstudio.nevtuneplus.download.Downloads
 import com.nevanstudio.nevtuneplus.ui.animation.sharedArtworkModifier
 import com.nevanstudio.nevtuneplus.ui.components.MessageState
+import com.nevanstudio.nevtuneplus.ui.components.SwipeActionRow
 import com.nevanstudio.nevtuneplus.ui.components.optimizedHazeEffect
 import com.nevanstudio.nevtuneplus.ui.haptics.Haptic
 import com.nevanstudio.nevtuneplus.ui.haptics.rememberHaptics
@@ -227,7 +225,9 @@ private data class ReleaseThemeTokens(
 private fun rememberReleaseTokens(palette: ArtworkPalette): ReleaseThemeTokens {
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.background.luminance() < 0.5f
-    return remember(scheme, isDark, palette) {
+    val reduceBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val blurEnabled = !reduceBlur
+    return remember(scheme, isDark, palette, blurEnabled) {
         val ink = scheme.onBackground
         val accent = scheme.primary
         ReleaseThemeTokens(
@@ -242,7 +242,7 @@ private fun rememberReleaseTokens(palette: ArtworkPalette): ReleaseThemeTokens {
             glassFill = if (isDark) Color.White.copy(alpha = 0.08f) else ink.copy(alpha = 0.06f),
             glassStrongFill = if (isDark) Color.White.copy(alpha = 0.12f) else ink.copy(alpha = 0.09f),
             glassBorder = if (isDark) Color.White.copy(alpha = 0.14f) else ink.copy(alpha = 0.12f),
-            stickyFill = scheme.surfaceContainer.copy(alpha = if (isDark) 0.68f else 0.84f),
+            stickyFill = scheme.surfaceContainer.copy(alpha = if (blurEnabled) (if (isDark) 0.68f else 0.84f) else (if (isDark) 0.90f else 0.94f)),
             sheetFill = scheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.90f else 0.95f),
             toastFill = scheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.78f else 0.92f),
             rowActiveFill = if (isDark) Color.White.copy(alpha = 0.08f) else ink.copy(alpha = 0.06f),
@@ -829,9 +829,7 @@ fun ReleaseScreen(
                                     selectedIds = if (song.videoId in selectedIds) selectedIds - song.videoId else selectedIds + song.videoId
                                 },
                                 onTrackSwipe = { song ->
-                                    haptics.play(Haptic.Tap)
                                     onSongSwipe(song)
-                                    showToast(addedQueueMsg)
                                 },
                                 onRetryTrackDownload = onRetryTrackDownload,
                                 onCancelTrackDownload = onCancelTrackDownload,
@@ -1085,9 +1083,7 @@ fun ReleaseScreen(
                                 selectedIds = if (song.videoId in selectedIds) selectedIds - song.videoId else selectedIds + song.videoId
                             },
                             onTrackSwipe = { song ->
-                                haptics.play(Haptic.Tap)
                                 onSongSwipe(song)
-                                showToast(addedQueueMsg)
                             },
                             onRetryTrackDownload = onRetryTrackDownload,
                             onCancelTrackDownload = onCancelTrackDownload,
@@ -2563,32 +2559,14 @@ private fun ReleaseTrackRow(
         }
     }
     if (onSwipe != null) {
-        val swipeState = rememberSwipeToDismissBoxState(
-            confirmValueChange = { value ->
-                if (value == SwipeToDismissBoxValue.StartToEnd) {
-                    onSwipe()
-                }
-                false
-            },
-        )
-        SwipeToDismissBox(
-            state = swipeState,
-            enableDismissFromStartToEnd = true,
-            enableDismissFromEndToStart = false,
-            backgroundContent = {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(rowShape)
-                        .background(tokens.accentTint)
-                        .padding(start = 16.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null, tint = tokens.accent, modifier = Modifier.size(20.dp))
-                }
-            },
-            content = { rowContent() },
-        )
+        SwipeActionRow(
+            shape = rowShape,
+            accentColor = tokens.accent,
+            accentTintColor = tokens.accentTint,
+            onSwipe = onSwipe,
+        ) {
+            rowContent()
+        }
     } else {
         rowContent()
     }

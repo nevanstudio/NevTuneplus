@@ -361,6 +361,9 @@ fun DetailScreen(
      * [LocalFolder].
      */
     folder: LocalFolder? = null,
+    onOpenFolderGroup: (com.nevanstudio.nevtuneplus.data.LocalGroup, List<com.nevanstudio.nevtuneplus.data.LocalGroup>) -> Unit = { group, _ ->
+        folder?.onOpenGroup?.invoke(group)
+    },
     /**
      * Set while this playlist's songs are being rearranged: drawn in place of
      * the track list, over the same page colour, and handed the page's
@@ -791,6 +794,7 @@ fun DetailScreen(
                         onSongClick = onSongClick,
                         onSongLongPress = onSongLongPress,
                         onSongSwipe = onSongSwipe,
+                        onOpenGroup = onOpenFolderGroup,
                     )
                 } else if (isArtist) {
                     // An artist's full song list would bury the album shelves, so

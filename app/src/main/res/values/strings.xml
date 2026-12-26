@@ -551,6 +551,7 @@ Project: NevTune+
         <item quantity="one">Added %1$d song to the queue</item>
         <item quantity="other">Added %1$d songs to the queue</item>
     </plurals>
+    <string name="song_already_queued">Song is already in the queue</string>
     <string name="song_added_to_queue">Song added to queue</string>
     <string name="song_added_to_playlist">Added to playlist</string>
     <string name="song_already_in_playlist">Already in playlist</string>
@@ -1219,4 +1220,36 @@ Project: NevTune+
     <string name="release_select_all">Select all</string>
     <string name="release_retry_download">Retry download</string>
     <string name="release_cancel_download">Cancel download</string>
+    <string name="share_card_lyrics_tab">Lyrics card</string>
+    <string name="share_card_artist_tab">Artist card</string>
+    <string name="share_card_tag_lyrics">Lyrics</string>
+    <string name="share_card_tag_artist">Artist</string>
+    <string name="share_card_format">Format</string>
+    <string name="share_card_format_story">Story 9:16</string>
+    <string name="share_card_format_square">Square 1:1</string>
+    <string name="share_card_style">Style</string>
+    <string name="share_card_style_dark">Dark</string>
+    <string name="share_card_style_light">Light</string>
+    <string name="share_card_style_accent">Accent</string>
+    <string name="share_card_colors">Colors</string>
+    <string name="share_card_colors_artwork">From artwork</string>
+    <string name="share_card_colors_single">Single color</string>
+    <string name="share_card_palette_hint">Picked from the artwork. Tap a color to make it the main one.</string>
+    <string name="share_card_lyric_lines">Lyric lines</string>
+    <string name="share_card_limit_reached">limit reached</string>
+    <string name="share_card_song">Song</string>
+    <string name="share_card_artist">Artist</string>
+    <string name="share_card_album">Album</string>
+    <string name="share_card_upload_artwork">Upload album artwork</string>
+    <string name="share_card_save_image">Save image</string>
+    <string name="share_card_image_saved">Image saved</string>
+    <string name="share_card_save_failed">Could not save image</string>
+    <string name="share_card_share_failed">Could not share image</string>
+    <string name="share_card_listen_line1">Listen on</string>
+    <string name="share_card_listen_single">Listen on NevTune+</string>
+    <string name="share_card_swatch_cd">Use color %1$d as the main color</string>
+    <string name="share_card_preset_cd">Preset color %1$d</string>
+    <string name="share_card_preview_cd">Share card preview</string>
+    <string name="share_card_creating">Creating image…</string>
+    <string name="share_card_lyric_placeholder">Your lyric goes here</string>
 </resources>

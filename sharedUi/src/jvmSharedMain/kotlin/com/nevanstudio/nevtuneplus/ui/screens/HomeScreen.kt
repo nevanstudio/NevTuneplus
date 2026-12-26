@@ -107,7 +107,6 @@ import com.nevanstudio.nevtuneplus.ui.components.RowMoreButton
 import com.nevanstudio.nevtuneplus.ui.components.SHELF_CARD_WIDTH
 import com.nevanstudio.nevtuneplus.ui.components.SearchPlayingBars
 import com.nevanstudio.nevtuneplus.ui.components.ShelfRow
-import com.nevanstudio.nevtuneplus.ui.components.SignInBanner
 import com.nevanstudio.nevtuneplus.ui.components.contextClick
 import com.nevanstudio.nevtuneplus.ui.components.feedMoreSkeleton
 import com.nevanstudio.nevtuneplus.ui.components.feedSkeleton
@@ -470,11 +469,6 @@ fun HomeScreen(
                         selected = activeFilter,
                         onSelect = { activeFilter = it },
                     )
-                }
-            }
-            if (!signedIn && onSignIn != null) {
-                item(key = "home:sign-in") {
-                    SignInBanner(onSignIn = onSignIn, modifier = Modifier.padding(bottom = 8.dp))
                 }
             }
             if ((state is UiState.Success || hasSpotifyContent) && quickAccessShortcuts.isNotEmpty()) {
