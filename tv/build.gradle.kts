@@ -59,6 +59,12 @@ val listenTogetherServer: String = (
         ?: "https://audify-listen-together.onrender.com"
     ).trim().trimEnd('/')
 
+val crashReportUrl: String = (
+    localProps.getProperty("CRASH_REPORT_URL")
+        ?: System.getenv("CRASH_REPORT_URL")
+        ?: "https://nevtuneplus.vercel.app/api/crashes"
+    ).trim()
+
 /*
  * Bump this by hand before cutting each sideloaded test build ("beta2",
  * "beta3", ...) and blank it out before cutting the real release. Marks the
@@ -106,6 +112,11 @@ android {
             "String",
             "LISTEN_TOGETHER_SERVER",
             "\"${listenTogetherServer.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
+        )
+        buildConfigField(
+            "String",
+            "CRASH_REPORT_URL",
+            "\"${crashReportUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
         )
         // The TV APKs share a GitHub release with the phone ones and are told
         // apart by name (NevTunePlusTV-v1.8.apk, NevTunePlusTV-v1.8_x86_64.apk), so

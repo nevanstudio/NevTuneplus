@@ -60,6 +60,18 @@ val listenTogetherServer: String = (
         ?: "https://audify-listen-together-qdbd.onrender.com"
     ).trim().trimEnd('/')
 
+/*
+ * Optional override for the automatic background crash-reporting endpoint.
+ * Defaults to the NevTune+ website's POST /api/crashes route so no GitHub
+ * token is ever embedded in the APK. Set CRASH_REPORT_URL="" in
+ * local.properties to disable automatic uploads for a custom build.
+ */
+val crashReportUrl: String = (
+    localProps.getProperty("CRASH_REPORT_URL")
+        ?: System.getenv("CRASH_REPORT_URL")
+        ?: "https://nevtuneplus.vercel.app/api/crashes"
+    ).trim()
+
 // See the root build.gradle.kts: one version for the phone and its watch app.
 val betaSuffix = rootProject.extra["nevtuneBetaSuffix"] as String
 
@@ -94,6 +106,11 @@ android {
             "String",
             "LISTEN_TOGETHER_SERVER",
             "\"${listenTogetherServer.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
+        )
+        buildConfigField(
+            "String",
+            "CRASH_REPORT_URL",
+            "\"${crashReportUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
         )
         javaCompileOptions {
             annotationProcessorOptions {
