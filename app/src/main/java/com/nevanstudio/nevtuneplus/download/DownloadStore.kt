@@ -65,6 +65,29 @@ object DownloadStore {
 
     private val relativePath = "${Environment.DIRECTORY_MUSIC}/$FOLDER"
 
+    /** Stable, filesystem-safe category names for the best available genre tag. */
+    fun genreFolder(genre: String?): String {
+        val value = genre.orEmpty().trim().lowercase(Locale.ROOT)
+        val canonical = when {
+            value.contains("amapiano") || value.contains("piano house") -> "Amapiano"
+            value.contains("hip-hop") || value.contains("hip hop") || value.contains("rap") -> "Hip-Hop"
+            value.contains("r&b") || value.contains("rnb") || value.contains("rhythm and blues") -> "R&B"
+            value.contains("pop") -> "Pop"
+            value.contains("rock") -> "Rock"
+            value.contains("jazz") -> "Jazz"
+            value.contains("afrobeats") || value.contains("afrobeat") -> "Afrobeats"
+            value.contains("house") || value.contains("electronic") || value.contains("dance") -> "Electronic"
+            value.contains("country") -> "Country"
+            value.contains("classical") -> "Classical"
+            value.isBlank() -> "Other"
+            else -> genre.orEmpty().trim().replace(Regex("[\\\\/:*?\"<>|\\x00-\\x1F]"), " ")
+                .replace(Regex("\\s+"), " ").trim().take(48).ifBlank { "Other" }
+        }
+        return canonical
+    }
+
+    private fun relativePath(genre: String?) = "$relativePath/${genreFolder(genre)}"
+
     /**
      * Whether saving needs `WRITE_EXTERNAL_STORAGE` asked for at runtime.
      *
@@ -189,27 +212,152 @@ object DownloadStore {
      * taps download twice gets two copies rather than being told they already
      * have one.
      */
-    fun existing(context: Context, name: String): Uri? {
+    fun existing(context: Context, name: String, genre: String? = null): Uri? {
         if (!AppSettings.exportDownloads.value) {
             return privateFile(context, name).takeIf { it.exists() }?.let(Uri::fromFile)
         }
         // A missing file in the selected tree must remain a miss. Falling
         // through here would adopt a file from the default Music folder.
         val treeUri = customTreeUri()
-        if (treeUri != null) return safDocumentEntry(context, treeUri, name)
+        if (treeUri != null) return safDocumentEntry(context, treeUri, name, genre)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            mediaStoreEntry(context, name)
+            mediaStoreEntry(context, name, genre)
         } else {
-            legacyFile(name).takeIf { it.exists() }?.let(Uri::fromFile)
+            legacyFile(name, genre).takeIf { it.exists() }?.let(Uri::fromFile)
         }
     }
+
+    /** Finds a same-title, same-artist export left on disk after app data was removed. */
+    fun matchingExport(context: Context, song: Song, genre: String?): Uri? {
+        if (!AppSettings.exportDownloads.value) return null
+        if (customTreeUri() != null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            // The filename is deliberately human-readable before its stable ID.
+            // This also covers SAF folders, where providers do not expose tags.
+            val prefix = "${sanitise(song.artist)} - ${sanitise(song.title)}".trim().lowercase(Locale.ROOT)
+            if (prefix.isBlank()) return null
+            val base = customTreeUri()?.let { uri ->
+                val id = DocumentsContract.getTreeDocumentId(uri)
+                val children = DocumentsContract.buildChildDocumentsUriUsingTree(uri, id)
+                val c = context.contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+                var child: String? = null
+                c?.use { cur ->
+                    val idCol = cur.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                    val nameCol = cur.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                    while (idCol >= 0 && nameCol >= 0 && cur.moveToNext()) if (cur.getString(nameCol) == genreFolder(genre)) child = cur.getString(idCol)
+                }
+                child?.let { DocumentsContract.buildDocumentUriUsingTree(uri, it) }
+            } ?: Uri.fromFile(legacyFile("", genre).parentFile!!)
+            if (base == null) return null
+            return runCatching {
+                if (base.scheme == "file") {
+                    base.path?.let(::File)?.listFiles()?.firstOrNull { it.nameWithoutExtension.lowercase(Locale.ROOT).startsWith(prefix) }?.let(Uri::fromFile)
+                } else {
+                    val id = DocumentsContract.getDocumentId(base)
+                    val children = DocumentsContract.buildChildDocumentsUriUsingTree(base, id)
+                    val c = context.contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+                    var found: Uri? = null
+                    c?.use { cur ->
+                        val idCol = cur.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                        val nameCol = cur.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                        while (idCol >= 0 && nameCol >= 0 && cur.moveToNext()) {
+                            if (cur.getString(nameCol).substringBeforeLast('.').lowercase(Locale.ROOT).startsWith(prefix)) {
+                                found = DocumentsContract.buildDocumentUriUsingTree(base, cur.getString(idCol)); break
+                            }
+                        }
+                    }
+                    found
+                }
+            }.getOrNull()
+        }
+        return runCatching {
+            val cursor = context.contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST),
+                "${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
+                arrayOf("${relativePath(genre)}/"), null,
+            ) ?: return@runCatching null
+            cursor.use { c ->
+                val idCol = c.getColumnIndex(MediaStore.Audio.Media._ID)
+                val titleCol = c.getColumnIndex(MediaStore.Audio.Media.TITLE)
+                val artistCol = c.getColumnIndex(MediaStore.Audio.Media.ARTIST)
+                while (c.moveToNext()) {
+                    if (normaliseMatch(c.getString(titleCol)) == normaliseMatch(song.title) &&
+                        normaliseMatch(c.getString(artistCol)) == normaliseMatch(song.artist)) {
+                        return@runCatching MediaStore.Audio.Media.EXTERNAL_CONTENT_URI.buildUpon().appendPath(c.getLong(idCol).toString()).build()
+                    }
+                }
+                null
+            }
+        }.getOrNull()
+    }
+
+    /** Exact-ID check used by row badges after an app reinstall. */
+    fun exportedFileExists(context: Context, song: Song): Boolean {
+        if (!AppSettings.exportDownloads.value) return false
+        val extensions = listOf("m4a", "flac", "wav")
+        if (customTreeUri() != null) {
+            return runCatching {
+                val tree = customTreeUri()!!
+                val rootId = DocumentsContract.getTreeDocumentId(tree)
+                val folders = context.contentResolver.query(
+                    DocumentsContract.buildChildDocumentsUriUsingTree(tree, rootId),
+                    arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null,
+                ) ?: return@runCatching false
+                folders.use { dirs ->
+                    val idCol = dirs.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                    while (idCol >= 0 && dirs.moveToNext()) {
+                        val folderId = dirs.getString(idCol)
+                        val children = context.contentResolver.query(
+                            DocumentsContract.buildChildDocumentsUriUsingTree(tree, folderId),
+                            arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null,
+                        ) ?: continue
+                        val names = children.use { c ->
+                            val nameCol = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                            buildSet { while (nameCol >= 0 && c.moveToNext()) add(c.getString(nameCol)) }
+                        }
+                        if (extensions.any { fileNameFor(song, it) in names }) return@runCatching true
+                    }
+                    false
+                }
+            }.getOrDefault(false)
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return extensions.any { ext ->
+                val expected = fileNameFor(song, ext)
+                val root = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), FOLDER)
+                root.listFiles()?.any { folder -> folder.isDirectory && File(folder, expected).exists() } == true
+            }
+        }
+        return extensions.any { ext -> runCatching {
+            context.contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Audio.Media._ID),
+                "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
+                arrayOf(fileNameFor(song, ext), "$relativePath/%"), null,
+            )?.use { it.moveToFirst() } == true
+        }.getOrDefault(false) }
+    }
+
+    private fun normaliseMatch(value: String?): String = value.orEmpty().lowercase(Locale.ROOT)
+        .replace(Regex("[^\\p{L}\\p{N}]"), "")
 
     private fun customTreeUri(): Uri? =
         AppSettings.exportDownloadsFolderUri.value.takeIf { it.isNotBlank() }?.toUri()
 
-    private fun safDocumentEntry(context: Context, treeUri: Uri, name: String): Uri? = runCatching {
+    private fun safDocumentEntry(context: Context, treeUri: Uri, name: String, genre: String?): Uri? = runCatching {
         val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
-        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
+        val parentId = if (genre.isNullOrBlank()) treeDocId else {
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
+            val cursor = context.contentResolver.query(childrenUri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+            var found: String? = null
+            cursor?.use { c ->
+                val idCol = c.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameCol = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                while (idCol >= 0 && nameCol >= 0 && c.moveToNext()) if (c.getString(nameCol) == genreFolder(genre)) found = c.getString(idCol)
+            }
+            found ?: return@runCatching null
+        }
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
         val cursor = context.contentResolver.query(
             childrenUri,
             arrayOf(
@@ -242,13 +390,13 @@ object DownloadStore {
         uri.scheme == "content" && uri.authority != MediaStore.AUTHORITY && DocumentsContract.isDocumentUri(context, uri)
 
     @RequiresApi(Build.VERSION_CODES.Q)
-    private fun mediaStoreEntry(context: Context, name: String): Uri? = runCatching {
+    private fun mediaStoreEntry(context: Context, name: String, genre: String?): Uri? = runCatching {
         val cursor = context.contentResolver.query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
             arrayOf(MediaStore.MediaColumns._ID),
             "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND " +
                 "${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
-            arrayOf(name, "$relativePath/"),
+            arrayOf(name, "${relativePath(genre)}/"),
             null,
         ) ?: return@runCatching null
         try {
@@ -436,7 +584,7 @@ object DownloadStore {
      *   made — a failure worth surfacing, since every one of them means the
      *   download cannot start rather than that it might not finish.
      */
-    fun begin(context: Context, name: String, mimeType: String): Pending {
+    fun begin(context: Context, name: String, mimeType: String, genre: String? = null): Pending {
         if (!AppSettings.exportDownloads.value) {
             val target = privateFile(context, name)
             val folder = target.parentFile ?: error("No download folder")
@@ -446,10 +594,23 @@ object DownloadStore {
             return Pending(context, Uri.fromFile(target), name, part = part, target = target)
         }
         customTreeUri()?.let { treeUri ->
-            val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(
+            var parentDocUri = DocumentsContract.buildDocumentUriUsingTree(
                 treeUri,
                 DocumentsContract.getTreeDocumentId(treeUri),
             )
+            if (!genre.isNullOrBlank()) {
+                val folderName = genreFolder(genre)
+                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, DocumentsContract.getTreeDocumentId(treeUri))
+                val cursor = context.contentResolver.query(childrenUri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+                var childId: String? = null
+                cursor?.use { c ->
+                    val idCol = c.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                    val nameCol = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                    while (idCol >= 0 && nameCol >= 0 && c.moveToNext()) if (c.getString(nameCol) == folderName) childId = c.getString(idCol)
+                }
+                if (childId == null) childId = DocumentsContract.createDocument(context.contentResolver, parentDocUri, DocumentsContract.Document.MIME_TYPE_DIR, folderName)?.let(DocumentsContract::getDocumentId)
+                parentDocUri = childId?.let { DocumentsContract.buildDocumentUriUsingTree(treeUri, it) } ?: error("Could not create genre folder")
+            }
             val created = runCatching {
                 DocumentsContract.createDocument(context.contentResolver, parentDocUri, mimeType, name)
             }.getOrElse { cause ->
@@ -462,7 +623,7 @@ object DownloadStore {
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                 put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath(genre))
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             // A MIME type the audio collection doesn't recognise is not a null
@@ -481,7 +642,7 @@ object DownloadStore {
             return Pending(context, uri, name, part = null, target = null)
         }
 
-        val target = legacyFile(name)
+        val target = legacyFile(name, genre)
         val folder = target.parentFile ?: error("No Music folder on this device")
         if (!folder.exists() && !folder.mkdirs()) error("Could not create ${folder.path}")
         val part = File(folder, "$name.part")
@@ -490,8 +651,8 @@ object DownloadStore {
     }
 
     @Suppress("DEPRECATION")
-    private fun legacyFile(name: String) = File(
-        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), FOLDER),
+    private fun legacyFile(name: String, genre: String? = null) = File(
+        File(File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), FOLDER), genreFolder(genre)),
         name,
     )
 

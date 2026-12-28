@@ -1238,12 +1238,13 @@ object Downloads {
         }
     }
 
-    private fun existingDownload(context: Context, track: Song, extension: String): Uri? {
-        DownloadStore.existing(context, DownloadStore.fileNameFor(track, extension))?.let { return it }
+    private fun existingDownload(context: Context, track: Song, extension: String, genre: String? = null): Uri? {
+        DownloadStore.existing(context, DownloadStore.fileNameFor(track, extension), genre)?.let { return it }
+        DownloadStore.matchingExport(context, track, genre)?.let { return it }
         // Older files have no ID in their names. Only reuse one if this exact
         // track already has a record pointing to it in the selected destination.
         val recorded = _saved.value[track.videoId] ?: return null
-        val legacy = DownloadStore.existing(context, DownloadStore.legacyFileNameFor(track, extension))
+        val legacy = DownloadStore.existing(context, DownloadStore.legacyFileNameFor(track, extension), genre)
         return legacy?.takeIf { it.toString() == recorded }
     }
 
@@ -1397,7 +1398,11 @@ object Downloads {
                     metadata = async { TrackMetadataEnricher.enrich(track) }
                 }
 
-                val alreadyThere = existingDownload(context, track, route.extension)
+                // Genre chooses the export subfolder, so it must be known before
+                // checking for a duplicate or creating the destination. This is
+                // the same metadata request used to write the genre tag.
+                val enriched = metadata?.await()
+                val alreadyThere = existingDownload(context, track, route.extension, enriched?.genre)
                 if (alreadyThere != null) {
                     Log.d(TAG, "$name is already in Music; adopting it")
                     synchronized(storageBudgetLock) {
@@ -1445,7 +1450,7 @@ object Downloads {
                     return@coroutineScope
                 }
 
-                val destination = DownloadStore.begin(context, name, route.mimeType)
+                val destination = DownloadStore.begin(context, name, route.mimeType, enriched?.genre)
                 pending = destination
                 destination.openStream().use { sink ->
                     route.write(sink) { written, total ->
@@ -1455,7 +1460,6 @@ object Downloads {
                 }
                 val words = lyrics?.await()
                 val cover = artwork?.await()
-                val enriched = metadata?.await()
                 val taggedTrack = if (track.albumName.isNullOrBlank() && !enriched?.album.isNullOrBlank()) {
                     track.copy(albumName = enriched.album)
                 } else {
