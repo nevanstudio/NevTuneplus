@@ -1336,7 +1336,7 @@ Project: NevTune+
     <string name="release_track_order">Parça sırası</string>
     <string name="release_playlist_order">Çalma listesi sırası</string>
     <string name="release_sort_title">Başlık</string>
-    <string name="release_sort_title_az">Başlık A&apos;dan Z&apos;ye</string>
+    <string name="release_sort_title_az">Başlık A\'dan Z\'ye</string>
     <string name="release_sort_duration">Süre</string>
     <string name="release_sort_longest">Önce en uzun</string>
     <string name="release_sort_tracks">Parçaları sırala</string>
@@ -1396,7 +1396,7 @@ Project: NevTune+
     <string name="share_card_save_failed">Görüntü kaydedilemedi</string>
     <string name="share_card_share_failed">Görüntü paylaşılamadı</string>
     <string name="share_card_listen_line1">Dinle</string>
-    <string name="share_card_listen_single">NevTune+&apos;ta dinle</string>
+    <string name="share_card_listen_single">NevTune+\'ta dinle</string>
     <string name="share_card_swatch_cd">%1$d rengini ana renk olarak kullan</string>
     <string name="share_card_preset_cd">Hazır renk %1$d</string>
     <string name="share_card_preview_cd">Paylaşım kartı önizlemesi</string>
