@@ -2436,6 +2436,17 @@ private fun DiagnosticsGroupContent(
                 Toast.makeText(context, "Full diagnostic report copied to clipboard", Toast.LENGTH_SHORT).show()
             },
         )
+        if (com.nevanstudio.nevtuneplus.BuildConfig.DEBUG) {
+            RowDivider()
+            SettingsRow(
+                icon = Icons.Rounded.BugReport,
+                title = "Trigger Test Crash (Debug Only)",
+                subtitle = "Crashes the app now so you can verify auto-reporting on the next launch. Not shown in release builds.",
+                onClick = {
+                    throw RuntimeException("NevTune+ debug test crash")
+                },
+            )
+        }
     }
 }
 
