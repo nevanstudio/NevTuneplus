@@ -97,6 +97,7 @@ import com.nevanstudio.nevtuneplus.ui.components.MessageState
 import com.nevanstudio.nevtuneplus.ui.components.PAGE_GUTTER
 import com.nevanstudio.nevtuneplus.ui.components.PullToRefresh
 import com.nevanstudio.nevtuneplus.ui.components.ShimmerBox
+import com.nevanstudio.nevtuneplus.ui.components.YouTubeMixArtworkBadge
 import com.nevanstudio.nevtuneplus.ui.components.feedSkeleton
 import com.nevanstudio.nevtuneplus.ui.motion.microPressScale
 import com.nevanstudio.nevtuneplus.ui.motion.microRipple
@@ -589,6 +590,12 @@ private fun SpotlightHeroCard(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         )
+        YouTubeMixArtworkBadge(
+            title = item.title,
+            browseId = item.browseId,
+            modifier = Modifier.align(Alignment.TopEnd).padding(14.dp),
+            size = 24.dp,
+        )
         Box(
             Modifier
                 .fillMaxSize()
@@ -740,6 +747,12 @@ private fun EditorialDiscoveryCard(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                )
+                YouTubeMixArtworkBadge(
+                    title = item.title,
+                    browseId = item.browseId,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                    size = 18.dp,
                 )
                 recommendation.badge?.let { badge ->
                     Surface(
@@ -900,6 +913,12 @@ private fun FreshReleaseCard(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
+            YouTubeMixArtworkBadge(
+                title = item.title,
+                browseId = item.browseId,
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+                size = 18.dp,
+            )
             recommendation.badge?.let { badge ->
                 Surface(
                     shape = CircleShape,
@@ -979,15 +998,22 @@ private fun HiddenGemsCluster(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(8.dp),
                         ) {
-                            AsyncImage(
-                                model = rec.item.thumbnailUrl.artworkAt(ROW_ART_PX),
-                                contentDescription = rec.item.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                            )
+                            Box(Modifier.size(48.dp).clip(RoundedCornerShape(11.dp))) {
+                                AsyncImage(
+                                    model = rec.item.thumbnailUrl.artworkAt(ROW_ART_PX),
+                                    contentDescription = rec.item.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                )
+                                YouTubeMixArtworkBadge(
+                                    title = rec.item.title,
+                                    browseId = rec.item.browseId,
+                                    modifier = Modifier.align(Alignment.TopStart),
+                                    size = 12.dp,
+                                )
+                            }
                             Spacer(Modifier.width(9.dp))
                             Column(Modifier.weight(1f)) {
                                 rec.badge?.let { badge ->

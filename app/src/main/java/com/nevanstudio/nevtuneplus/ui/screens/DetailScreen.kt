@@ -162,6 +162,7 @@ import com.nevanstudio.nevtuneplus.ui.components.NUMBERED_ROW_DIVIDER_INSET
 import com.nevanstudio.nevtuneplus.ui.components.RowMoreButton
 import com.nevanstudio.nevtuneplus.ui.components.ROW_DIVIDER_INSET
 import com.nevanstudio.nevtuneplus.ui.components.SongRow
+import com.nevanstudio.nevtuneplus.ui.components.YouTubeMixArtworkBadge
 import com.nevanstudio.nevtuneplus.ui.components.SearchPlayingBars
 import com.nevanstudio.nevtuneplus.ui.components.libraryGrid
 import com.nevanstudio.nevtuneplus.ui.components.lightweightLiquidGlass
@@ -1057,6 +1058,12 @@ private fun ReleaseHeader(
                     modifier = Modifier.matchParentSize(),
                 )
             }
+            YouTubeMixArtworkBadge(
+                title = page.title,
+                browseId = page.browseId,
+                modifier = Modifier.align(Alignment.TopStart).padding(14.dp),
+                size = 28.dp,
+            )
         }
 
         Spacer(Modifier.height(20.dp))
@@ -2264,15 +2271,25 @@ private fun TopReleaseCard(
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AsyncImage(
-            model = item.thumbnailUrl.artworkAt(CARD_ART_PX),
-            contentDescription = null,
-            modifier = Modifier
+        Box(
+            Modifier
                 .size(88.dp)
                 .clip(coverShape)
                 .border(1.dp, Color.White.copy(alpha = TOP_RELEASE_COVER_EDGE_ALPHA), coverShape)
                 .background(palette.elevated),
-        )
+        ) {
+            AsyncImage(
+                model = item.thumbnailUrl.artworkAt(CARD_ART_PX),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+            )
+            YouTubeMixArtworkBadge(
+                title = item.title,
+                browseId = item.browseId,
+                modifier = Modifier.align(Alignment.TopStart),
+                size = 16.dp,
+            )
+        }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -2351,16 +2368,26 @@ private fun SectionCard(
         modifier = modifier
             .longPressMenuClickable(onClick = onClick, onLongClick = onLongPress),
     ) {
-        AsyncImage(
-            model = item.thumbnailUrl.artworkAt(CARD_ART_PX),
-            contentDescription = null,
-            modifier = Modifier
+        Box(
+            Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(10.dp))
                 .thumbnailBorder(RoundedCornerShape(10.dp))
                 .background(palette.elevated),
-        )
+        ) {
+            AsyncImage(
+                model = item.thumbnailUrl.artworkAt(CARD_ART_PX),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+            )
+            YouTubeMixArtworkBadge(
+                title = item.title,
+                browseId = item.browseId,
+                modifier = Modifier.align(Alignment.TopStart),
+                size = 16.dp,
+            )
+        }
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (item.isExplicit == true) {

@@ -158,6 +158,7 @@ import com.nevanstudio.nevtuneplus.ui.animation.sharedArtworkModifier
 import com.nevanstudio.nevtuneplus.ui.components.MessageState
 import com.nevanstudio.nevtuneplus.ui.components.SwipeActionRow
 import com.nevanstudio.nevtuneplus.ui.components.longPressMenuClickable
+import com.nevanstudio.nevtuneplus.ui.components.YouTubeMixArtworkBadge
 import com.nevanstudio.nevtuneplus.ui.components.optimizedHazeEffect
 import com.nevanstudio.nevtuneplus.ui.haptics.Haptic
 import com.nevanstudio.nevtuneplus.ui.haptics.rememberHaptics
@@ -2721,6 +2722,12 @@ private fun ArtistCarouselCard(
                 contentDescription = item.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize(),
+            )
+            YouTubeMixArtworkBadge(
+                title = item.title,
+                browseId = item.browseId,
+                modifier = Modifier.align(Alignment.TopStart),
+                size = 16.dp,
             )
             if (showPlayBadge) {
                 Box(

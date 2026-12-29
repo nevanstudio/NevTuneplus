@@ -92,6 +92,7 @@ import com.nevanstudio.nevtuneplus.ui.components.PlayingAccent
 import com.nevanstudio.nevtuneplus.ui.components.ROW_DIVIDER_INSET
 import com.nevanstudio.nevtuneplus.ui.components.SearchField
 import com.nevanstudio.nevtuneplus.ui.components.SongRow
+import com.nevanstudio.nevtuneplus.ui.components.YouTubeMixArtworkBadge
 import com.nevanstudio.nevtuneplus.ui.components.SearchPlayingBars
 import com.nevanstudio.nevtuneplus.ui.components.thumbnailBorder
 import com.nevanstudio.nevtuneplus.ui.components.songListSkeleton
@@ -1025,22 +1026,25 @@ private fun BrowseRow(
             .padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AsyncImage(
-            model = item.thumbnailUrl.artworkAt(ROW_ART_PX),
-            contentDescription = null,
-            modifier = Modifier
+        Box(
+            Modifier
                 .size(52.dp)
-                .clip(
-                    if (item.type == BrowseType.ARTIST) CircleShape
-                    else RoundedCornerShape(8.dp),
-                )
-                .thumbnailBorder(
-                    if (item.type == BrowseType.ARTIST) CircleShape
-                    else RoundedCornerShape(8.dp),
-                )
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .then(sharedArtworkModifier(item.browseId)),
-        )
+                .clip(if (item.type == BrowseType.ARTIST) CircleShape else RoundedCornerShape(8.dp))
+                .thumbnailBorder(if (item.type == BrowseType.ARTIST) CircleShape else RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            AsyncImage(
+                model = item.thumbnailUrl.artworkAt(ROW_ART_PX),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize().then(sharedArtworkModifier(item.browseId)),
+            )
+            YouTubeMixArtworkBadge(
+                title = item.title,
+                browseId = item.browseId,
+                modifier = Modifier.align(Alignment.TopStart),
+                size = 12.dp,
+            )
+        }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

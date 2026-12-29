@@ -1032,6 +1032,15 @@ Project: NevTune+
     <string name="spotify_import_language_preference">Language preference</string>
     <string name="spotify_import_language_hint">e.g. Punjabi, Marathi, Korean…</string>
     <string name="spotify_library_subtitle">Your Spotify playlists</string>
+    <string name="spotify_library_title">Your playlist library</string>
+    <string name="spotify_library_count">%1$d playlists in your Spotify</string>
+    <string name="spotify_library_search">Search playlists or creators</string>
+    <string name="spotify_library_grid">Grid</string>
+    <string name="spotify_library_list">List</string>
+    <string name="spotify_library_refresh">Refresh</string>
+    <string name="spotify_library_playlist">Spotify playlist</string>
+    <string name="spotify_library_empty">No playlists were found in this Spotify account.</string>
+    <string name="spotify_library_no_matches">No playlists match your search.</string>
     <string name="spotify_track_unmatched">Couldn\'t find a playable match for this track</string>
     <string name="onboarding_back">Back</string>
     <string name="song_info">Song Info</string>

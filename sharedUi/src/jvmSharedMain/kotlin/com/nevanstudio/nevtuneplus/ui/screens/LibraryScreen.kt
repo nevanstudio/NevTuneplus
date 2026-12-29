@@ -92,6 +92,7 @@ import com.nevanstudio.nevtuneplus.ui.components.PAGE_GUTTER
 import com.nevanstudio.nevtuneplus.ui.components.PullToRefresh
 import com.nevanstudio.nevtuneplus.ui.components.SHELF_CARD_WIDTH
 import com.nevanstudio.nevtuneplus.ui.components.ShelfRow
+import com.nevanstudio.nevtuneplus.ui.components.YouTubeMixArtworkBadge
 import com.nevanstudio.nevtuneplus.ui.components.ShimmerBox
 import com.nevanstudio.nevtuneplus.ui.components.contextClick
 import com.nevanstudio.nevtuneplus.ui.components.libraryGrid
@@ -1188,6 +1189,12 @@ private fun LibraryListRow(
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
+                )
+                YouTubeMixArtworkBadge(
+                    title = item.title,
+                    browseId = item.browseId,
+                    modifier = Modifier.align(Alignment.TopStart),
+                    size = 12.dp,
                 )
             } else {
                 Icon(

@@ -107,6 +107,7 @@ import com.nevanstudio.nevtuneplus.ui.components.RowMoreButton
 import com.nevanstudio.nevtuneplus.ui.components.SHELF_CARD_WIDTH
 import com.nevanstudio.nevtuneplus.ui.components.SearchPlayingBars
 import com.nevanstudio.nevtuneplus.ui.components.ShelfRow
+import com.nevanstudio.nevtuneplus.ui.components.YouTubeMixArtworkBadge
 import com.nevanstudio.nevtuneplus.ui.components.contextClick
 import com.nevanstudio.nevtuneplus.ui.components.feedMoreSkeleton
 import com.nevanstudio.nevtuneplus.ui.components.feedSkeleton
@@ -781,6 +782,12 @@ private fun QuickAccessTile(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                )
+                YouTubeMixArtworkBadge(
+                    title = item.title,
+                    browseId = item.browseId,
+                    modifier = Modifier.align(Alignment.TopStart),
+                    size = 14.dp,
                 )
                 if (isCurrent && isPlaying) {
                     SearchPlayingBars(Modifier.align(Alignment.Center))
@@ -1841,6 +1848,12 @@ internal fun CompactDiscoveryCard(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
+                YouTubeMixArtworkBadge(
+                    title = item.title,
+                    browseId = item.browseId,
+                    modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+                    size = 20.dp,
+                )
                 if (isCurrent && isPlaying) {
                     SearchPlayingBars(Modifier.align(Alignment.Center))
                 } else if (isCurrent) {
@@ -2163,6 +2176,12 @@ internal fun ShelfCard(
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
+                    )
+                    YouTubeMixArtworkBadge(
+                        title = item.title,
+                        browseId = item.browseId,
+                        modifier = Modifier.align(Alignment.TopStart),
+                        size = 18.dp,
                     )
                     if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
                 }
