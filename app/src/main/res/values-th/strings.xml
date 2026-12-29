@@ -1378,4 +1378,13 @@ Project: NevTune+
     <string name="share_card_preview_cd">ตัวอย่างการ์ดแชร์</string>
     <string name="share_card_creating">กำลังสร้างภาพ…</string>
     <string name="share_card_lyric_placeholder">วางเนื้อเพลงของคุณที่นี่</string>
+    <string name="spotify_library_title">คลังเพลย์ลิสต์ของคุณ</string>
+    <string name="spotify_library_count">%1$d เพลย์ลิสต์ใน Spotify ของคุณ</string>
+    <string name="spotify_library_search">ค้นหาเพลย์ลิสต์หรือผู้สร้าง</string>
+    <string name="spotify_library_grid">ตาราง</string>
+    <string name="spotify_library_list">รายการ</string>
+    <string name="spotify_library_refresh">รีเฟรช</string>
+    <string name="spotify_library_playlist">เพลย์ลิสต์ Spotify</string>
+    <string name="spotify_library_empty">ไม่พบเพลย์ลิสต์ในบัญชี Spotify นี้</string>
+    <string name="spotify_library_no_matches">ไม่มีเพลย์ลิสต์ที่ตรงกับการค้นหาของคุณ</string>
 </resources>

@@ -1394,4 +1394,13 @@ Project: NevTune+
     <string name="share_card_preview_cd">Xem trước thẻ chia sẻ</string>
     <string name="share_card_creating">Đang tạo ảnh…</string>
     <string name="share_card_lyric_placeholder">Lời bài hát của bạn ở đây</string>
+    <string name="spotify_library_title">Thư viện danh sách phát của bạn</string>
+    <string name="spotify_library_count">%1$d danh sách phát trong Spotify của bạn</string>
+    <string name="spotify_library_search">Tìm danh sách phát hoặc người tạo</string>
+    <string name="spotify_library_grid">Lưới</string>
+    <string name="spotify_library_list">Danh sách</string>
+    <string name="spotify_library_refresh">Làm mới</string>
+    <string name="spotify_library_playlist">Danh sách phát Spotify</string>
+    <string name="spotify_library_empty">Không tìm thấy danh sách phát nào trong tài khoản Spotify này.</string>
+    <string name="spotify_library_no_matches">Không có danh sách phát nào khớp với tìm kiếm của bạn.</string>
 </resources>

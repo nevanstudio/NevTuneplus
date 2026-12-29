@@ -1402,4 +1402,13 @@ Project: NevTune+
     <string name="share_card_preview_cd">Paylaşım kartı önizlemesi</string>
     <string name="share_card_creating">Görüntü oluşturuluyor…</string>
     <string name="share_card_lyric_placeholder">Şarkı sözünü buraya yaz</string>
+    <string name="spotify_library_title">Çalma listesi kitaplığınız</string>
+    <string name="spotify_library_count">Spotify’ınızda %1$d çalma listesi</string>
+    <string name="spotify_library_search">Çalma listesi veya oluşturucu ara</string>
+    <string name="spotify_library_grid">Izgara</string>
+    <string name="spotify_library_list">Liste</string>
+    <string name="spotify_library_refresh">Yenile</string>
+    <string name="spotify_library_playlist">Spotify çalma listesi</string>
+    <string name="spotify_library_empty">Bu Spotify hesabında çalma listesi bulunamadı.</string>
+    <string name="spotify_library_no_matches">Aramanızla eşleşen çalma listesi yok.</string>
 </resources>

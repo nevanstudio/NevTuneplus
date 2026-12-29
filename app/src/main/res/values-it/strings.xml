@@ -1411,4 +1411,13 @@ Project: NevTune+
     <string name="share_card_preview_cd">Anteprima della card</string>
     <string name="share_card_creating">Creazione dell’immagine…</string>
     <string name="share_card_lyric_placeholder">Il tuo testo va qui</string>
+    <string name="spotify_library_title">La tua libreria di playlist</string>
+    <string name="spotify_library_count">%1$d playlist nel tuo Spotify</string>
+    <string name="spotify_library_search">Cerca playlist o creatori</string>
+    <string name="spotify_library_grid">Griglia</string>
+    <string name="spotify_library_list">Elenco</string>
+    <string name="spotify_library_refresh">Aggiorna</string>
+    <string name="spotify_library_playlist">Playlist di Spotify</string>
+    <string name="spotify_library_empty">Nessuna playlist trovata in questo account Spotify.</string>
+    <string name="spotify_library_no_matches">Nessuna playlist corrisponde alla ricerca.</string>
 </resources>
