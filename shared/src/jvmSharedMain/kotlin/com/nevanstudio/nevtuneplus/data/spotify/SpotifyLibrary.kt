@@ -35,6 +35,9 @@ const val SPOTIFY_PAGE_PREFIX = "spotify:playlist:"
 /** A Spotify album's page id in the detail stack: this plus the album id. */
 const val SPOTIFY_ALBUM_PREFIX = "spotify:album:"
 
+/** A Spotify artist's page id in the detail stack. */
+const val SPOTIFY_ARTIST_PREFIX = "spotify:artist:"
+
 /** Prefix for a Spotify track identity before YouTube Music matching. */
 const val SPOTIFY_TRACK_PREFIX = "spotify:track:"
 
@@ -69,6 +72,13 @@ data class SpotifyAlbum(
 )
 
 @Serializable
+data class SpotifyArtist(
+    val id: String,
+    val name: String,
+    val imageUrl: String?,
+)
+
+@Serializable
 data class SpotifyHomeFeed(
     val playlists: List<SpotifyPlaylist> = emptyList(),
     val likedSongs: List<SpotifyTrack> = emptyList(),
@@ -76,12 +86,13 @@ data class SpotifyHomeFeed(
     val personalizedMixes: List<SpotifyPlaylist> = emptyList(),
     val recentlyPlayed: List<SpotifyTrack> = emptyList(),
     val topTracks: List<SpotifyTrack> = emptyList(),
+    val topArtists: List<SpotifyArtist> = emptyList(),
 ) {
     val hasLibraryContent: Boolean
         get() = playlists.isNotEmpty() || likedSongs.isNotEmpty() || savedAlbums.isNotEmpty()
 
     val hasPersonalizedContent: Boolean
-        get() = personalizedMixes.isNotEmpty() || recentlyPlayed.isNotEmpty() || topTracks.isNotEmpty()
+        get() = personalizedMixes.isNotEmpty() || recentlyPlayed.isNotEmpty() || topTracks.isNotEmpty() || topArtists.isNotEmpty()
 
     val isEmpty: Boolean
         get() = !hasLibraryContent && !hasPersonalizedContent
@@ -175,6 +186,7 @@ object SpotifyLibrary {
         val madeForYouDeferred = async { fetchMadeForYouSafe(headers) }
         val recentDeferred = async { fetchRecentlyPlayedSafe(headers) }
         val topDeferred = async { fetchTopTracksSafe(headers) }
+        val artistsDeferred = async { fetchTopArtistsSafe(headers) }
 
         val rawPlaylists = playlistsDeferred.await()
         val likedTracks = likedDeferred.await()
@@ -183,6 +195,7 @@ object SpotifyLibrary {
         val madeForYouFromView = madeForYouDeferred.await()
         val rawRecent = recentDeferred.await()
         val rawTop = topDeferred.await()
+        val topArtists = artistsDeferred.await()
 
         val libraryPersonalized = rawPlaylists.filter(::isSpotifyPersonalizedPlaylist)
         val combinedPersonalized = (homePersonalized + madeForYouFromView + libraryPersonalized)
@@ -231,6 +244,7 @@ object SpotifyLibrary {
             personalizedMixes = personalizedMixes,
             recentlyPlayed = dedupedRecent,
             topTracks = dedupedTop,
+            topArtists = topArtists,
         )
     }
 
@@ -447,6 +461,21 @@ object SpotifyLibrary {
     private fun fetchTopTracksSafe(headers: Map<String, String>): List<SpotifyTrack> {
         val body = restGetSafe("$REST_BASE/me/top/tracks?limit=15&time_range=short_term", headers) ?: return emptyList()
         return runCatching { parseRestTopTracksPage(json.parseToJsonElement(body).jsonObject) }.getOrDefault(emptyList())
+    }
+
+    private fun fetchTopArtistsSafe(headers: Map<String, String>): List<SpotifyArtist> {
+        val body = restGetSafe("$REST_BASE/me/top/artists?limit=20&time_range=medium_term", headers)
+            ?: return emptyList()
+        return runCatching { parseRestTopArtistsPage(json.parseToJsonElement(body).jsonObject) }
+            .getOrDefault(emptyList())
+    }
+
+    /** Top tracks for an artist shown in the user's Spotify Best of Artists shelf. */
+    suspend fun artistTopTracks(artistId: String): List<SpotifyTrack> = withContext(Dispatchers.IO) {
+        val headers = authHeaders()
+        val body = restGetSafe("$REST_BASE/artists/$artistId/top-tracks?market=from_token", headers)
+            ?: return@withContext emptyList()
+        runCatching { parseRestTopTracksPage(json.parseToJsonElement(body).jsonObject) }.getOrDefault(emptyList())
     }
 
     private fun playlistPage(headers: Map<String, String>, offset: Int): Triple<List<SpotifyPlaylist>, Int, Int> {
@@ -868,6 +897,14 @@ internal fun parseRestRecentlyPlayedPage(root: JsonObject): List<SpotifyTrack> =
 internal fun parseRestTopTracksPage(root: JsonObject): List<SpotifyTrack> =
     root.arr("items").orEmpty().mapNotNull { element ->
         parseRestTrackObject(element as? JsonObject ?: return@mapNotNull null)
+    }
+
+internal fun parseRestTopArtistsPage(root: JsonObject): List<SpotifyArtist> =
+    root.arr("items").orEmpty().mapNotNull { element ->
+        val artist = element as? JsonObject ?: return@mapNotNull null
+        val id = artist.str("id") ?: return@mapNotNull null
+        val name = artist.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        SpotifyArtist(id, name, artist.arr("images")?.let(::largestImageUrl))
     }
 
 internal fun parseRestAlbumDetail(root: JsonObject): Pair<String?, List<SpotifyTrack>> {

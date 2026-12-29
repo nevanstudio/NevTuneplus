@@ -243,7 +243,8 @@ internal fun availableHomeFilters(
     val hasSpotifyPlaylists = spotifyHomeFeed != null &&
         (spotifyHomeFeed.playlists.isNotEmpty() || spotifyHomeFeed.personalizedMixes.isNotEmpty())
     val hasSpotifyAlbums = spotifyHomeFeed != null && spotifyHomeFeed.savedAlbums.isNotEmpty()
-    if (allItems.isEmpty() && !hasSpotifySongs && !hasSpotifyPlaylists && !hasSpotifyAlbums) {
+    val hasSpotifyArtists = spotifyHomeFeed != null && spotifyHomeFeed.topArtists.isNotEmpty()
+    if (allItems.isEmpty() && !hasSpotifySongs && !hasSpotifyPlaylists && !hasSpotifyAlbums && !hasSpotifyArtists) {
         return listOf(HomeContentFilter.ALL)
     }
     return buildList {
@@ -251,7 +252,7 @@ internal fun availableHomeFilters(
         if (hasSpotifySongs || allItems.any { it.matchesHomeFilter(HomeContentFilter.SONGS) }) add(HomeContentFilter.SONGS)
         if (hasSpotifyPlaylists || allItems.any { it.matchesHomeFilter(HomeContentFilter.PLAYLISTS) }) add(HomeContentFilter.PLAYLISTS)
         if (hasSpotifyAlbums || allItems.any { it.matchesHomeFilter(HomeContentFilter.ALBUMS) }) add(HomeContentFilter.ALBUMS)
-        if (allItems.any { it.matchesHomeFilter(HomeContentFilter.ARTISTS) }) add(HomeContentFilter.ARTISTS)
+        if (hasSpotifyArtists || allItems.any { it.matchesHomeFilter(HomeContentFilter.ARTISTS) }) add(HomeContentFilter.ARTISTS)
     }
 }
 

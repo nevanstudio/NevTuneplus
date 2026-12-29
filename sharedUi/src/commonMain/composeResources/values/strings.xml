@@ -240,6 +240,8 @@ Project: NevTune+
     <string name="spotify_playlists_label">Playlists</string>
     <string name="spotify_liked_songs">Liked Songs</string>
     <string name="spotify_saved_albums">Saved Albums</string>
+    <string name="spotify_albums_you_like">Albums featuring songs you like</string>
+    <string name="spotify_best_of_artists">Best of your artists</string>
     <string name="spotify_made_for_you">Made for You on Spotify</string>
     <string name="spotify_made_for_you_subtitle">Daily Mixes, Discover Weekly &amp; Release Radar</string>
     <string name="spotify_recently_played">Recently played on Spotify</string>

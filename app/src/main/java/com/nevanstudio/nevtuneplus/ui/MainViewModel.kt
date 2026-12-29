@@ -23,6 +23,7 @@ import com.nevanstudio.nevtuneplus.data.model.SPOTIFY_MISSING_PREFIX
 import com.nevanstudio.nevtuneplus.data.model.SPOTIFY_PENDING_PREFIX
 import com.nevanstudio.nevtuneplus.data.model.filterPersonalizedHomeShelves
 import com.nevanstudio.nevtuneplus.data.spotify.SPOTIFY_ALBUM_PREFIX
+import com.nevanstudio.nevtuneplus.data.spotify.SPOTIFY_ARTIST_PREFIX
 import com.nevanstudio.nevtuneplus.data.spotify.SPOTIFY_PAGE_PREFIX
 import com.nevanstudio.nevtuneplus.data.spotify.SpotifyAuthException
 import com.nevanstudio.nevtuneplus.data.spotify.SpotifyHomeCache
@@ -3280,6 +3281,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             browseId.startsWith(LocalGroups.PREFIX) -> LocalGroups.typeOf(browseId) ?: fallback
             browseId.startsWith(SPOTIFY_PAGE_PREFIX) -> BrowseType.PLAYLIST
             browseId.startsWith(SPOTIFY_ALBUM_PREFIX) -> BrowseType.ALBUM
+            browseId.startsWith(SPOTIFY_ARTIST_PREFIX) -> BrowseType.ARTIST
             browseId.startsWith("UC") -> BrowseType.ARTIST
             browseId.startsWith("MPREb") || browseId.startsWith("VLOLAK") || browseId.startsWith("OLAK") -> BrowseType.ALBUM
             browseId.startsWith("VL") || browseId.startsWith("PL") -> BrowseType.PLAYLIST
@@ -3343,13 +3345,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 it.browseId == browseId && it.songs is UiState.Loading
             } == true
         ) return
-        if (browseId.startsWith(SPOTIFY_PAGE_PREFIX) || browseId.startsWith(SPOTIFY_ALBUM_PREFIX)) {
+        if (browseId.startsWith(SPOTIFY_PAGE_PREFIX) || browseId.startsWith(SPOTIFY_ALBUM_PREFIX) ||
+            browseId.startsWith(SPOTIFY_ARTIST_PREFIX)
+        ) {
             openSpotifyCollectionPage(
                 browseId = browseId,
                 title = title,
                 subtitle = subtitle,
                 thumbnailUrl = thumbnailUrl,
                 isAlbum = browseId.startsWith(SPOTIFY_ALBUM_PREFIX),
+                isArtist = browseId.startsWith(SPOTIFY_ARTIST_PREFIX),
             )
             return
         }
@@ -3548,6 +3553,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         subtitle: String,
         thumbnailUrl: String?,
         isAlbum: Boolean,
+        isArtist: Boolean = false,
     ) {
         _detailStack.value += DetailPage(
             browseId = browseId,
@@ -3555,17 +3561,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             subtitle = subtitle,
             thumbnailUrl = thumbnailUrl,
             songs = UiState.Loading,
-            type = if (isAlbum) BrowseType.ALBUM else BrowseType.PLAYLIST,
+            type = when {
+                isAlbum -> BrowseType.ALBUM
+                isArtist -> BrowseType.ARTIST
+                else -> BrowseType.PLAYLIST
+            },
         )
         viewModelScope.launch {
-            val collectionId = browseId.removePrefix(if (isAlbum) SPOTIFY_ALBUM_PREFIX else SPOTIFY_PAGE_PREFIX)
+            val collectionId = when {
+                isAlbum -> browseId.removePrefix(SPOTIFY_ALBUM_PREFIX)
+                isArtist -> browseId.removePrefix(SPOTIFY_ARTIST_PREFIX)
+                else -> browseId.removePrefix(SPOTIFY_PAGE_PREFIX)
+            }
             fun open() = _detailStack.value.any { it.browseId == browseId }
             fun setSongs(songs: UiState<List<Song>>) {
                 _detailStack.value = _detailStack.value.map {
                     if (it.browseId == browseId) it.copy(songs = songs) else it
                 }
             }
-            if (!isAlbum) {
+            if (!isAlbum && !isArtist) {
                 launch {
                     val cover = runCatching { SpotifyLibrary.cover(collectionId) }.getOrNull() ?: return@launch
                     _detailStack.value = _detailStack.value.map {
@@ -3585,6 +3599,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         setSongs(UiState.Success(albumTracks.map { it.asPendingSong() }))
                     }
                     albumTracks
+                } else if (isArtist) {
+                    SpotifyLibrary.artistTopTracks(collectionId).also { artistTracks ->
+                        if (artistTracks.isNotEmpty()) {
+                            setSongs(UiState.Success(artistTracks.map { it.asPendingSong() }))
+                        }
+                    }
                 } else {
                     SpotifyLibrary.tracks(collectionId) { soFar ->
                         setSongs(UiState.Success(soFar.map { it.asPendingSong() }))
@@ -3924,7 +3944,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         viewModelScope.launch {
             val result = when {
-                browseId.startsWith(SPOTIFY_PAGE_PREFIX) || browseId.startsWith(SPOTIFY_ALBUM_PREFIX) ->
+                browseId.startsWith(SPOTIFY_PAGE_PREFIX) || browseId.startsWith(SPOTIFY_ALBUM_PREFIX) ||
+                    browseId.startsWith(SPOTIFY_ARTIST_PREFIX) ->
                     collectSpotifySongs(browseId)
                 else -> when (val local = localPageState(browseId)) {
                     is UiState.Success -> Result.success(local.data)
@@ -3938,10 +3959,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun collectSpotifySongs(browseId: String): Result<List<Song>> = runCatching {
-        val tracks = if (browseId.startsWith(SPOTIFY_ALBUM_PREFIX)) {
-            SpotifyLibrary.albumDetail(browseId.removePrefix(SPOTIFY_ALBUM_PREFIX)).second
-        } else {
-            SpotifyLibrary.tracks(browseId.removePrefix(SPOTIFY_PAGE_PREFIX))
+        val tracks = when {
+            browseId.startsWith(SPOTIFY_ALBUM_PREFIX) ->
+                SpotifyLibrary.albumDetail(browseId.removePrefix(SPOTIFY_ALBUM_PREFIX)).second
+            browseId.startsWith(SPOTIFY_ARTIST_PREFIX) ->
+                SpotifyLibrary.artistTopTracks(browseId.removePrefix(SPOTIFY_ARTIST_PREFIX))
+            else -> SpotifyLibrary.tracks(browseId.removePrefix(SPOTIFY_PAGE_PREFIX))
         }
         if (tracks.isEmpty()) throw IllegalStateException(text(R.string.spotify_empty_tracks))
         val gate = Semaphore(SPOTIFY_MATCH_PARALLELISM)
