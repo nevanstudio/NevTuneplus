@@ -311,12 +311,23 @@ object ArtworkRequestPolicy {
     /** When true, remote HTTP artwork fetches are skipped so only cached artwork renders. */
     @Volatile
     var blockNetwork: Boolean = false
+
+    /**
+     * Internal request header attached by Coil interceptors for Now Playing
+     * artwork requests so they bypass [blockNetwork] and fetch even on metered
+     * connections. Stripped by the OkHttp client before leaving the device.
+     */
+    const val BYPASS_NETWORK_BLOCK_HEADER = "X-NevTune-Bypass-Artwork-Block"
 }
 
 /** As [Song.artworkAt], for artwork that isn't a track's. */
-fun String?.artworkAt(px: Int): String? {
+fun String?.artworkAt(px: Int, respectPolicy: Boolean = true): String? {
     if (this == null) return null
-    val requested = ArtworkRequestPolicy.maxPixels?.let { minOf(px, it) } ?: px
+    val requested = if (respectPolicy) {
+        ArtworkRequestPolicy.maxPixels?.let { minOf(px, it) } ?: px
+    } else {
+        px
+    }
     val sized = this.replace(SIZE_HINT, "w$requested-h$requested")
     return if (isGoogleImageHost(this)) {
         sized.replace(PARAM_SIZE_HINT, "=s$requested")

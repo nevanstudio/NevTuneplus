@@ -93,5 +93,9 @@ class SearchUnreleasedAndArtworkPolicyTest {
 
         ArtworkRequestPolicy.maxPixels = 320
         assertEquals("https://lh3.googleusercontent.com/sample=w320-h320-l90-rj", url.artworkAt(1200))
+        assertEquals(
+            "https://lh3.googleusercontent.com/sample=w1200-h1200-l90-rj",
+            url.artworkAt(1200, respectPolicy = false),
+        )
     }
 }

@@ -593,8 +593,8 @@ private fun SpotlightHeroCard(
         YouTubeMixArtworkBadge(
             title = item.title,
             browseId = item.browseId,
-            modifier = Modifier.align(Alignment.TopEnd).padding(14.dp),
-            size = 24.dp,
+            modifier = Modifier.align(Alignment.TopStart),
+            size = 32.dp,
         )
         Box(
             Modifier
@@ -613,7 +613,7 @@ private fun SpotlightHeroCard(
                 color = Color.Black.copy(alpha = 0.56f),
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
                 modifier = Modifier
-                    .align(Alignment.TopStart)
+                    .align(Alignment.TopEnd)
                     .padding(14.dp),
             ) {
                 Text(
@@ -751,15 +751,15 @@ private fun EditorialDiscoveryCard(
                 YouTubeMixArtworkBadge(
                     title = item.title,
                     browseId = item.browseId,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-                    size = 18.dp,
+                    modifier = Modifier.align(Alignment.TopStart),
+                    size = 24.dp,
                 )
                 recommendation.badge?.let { badge ->
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = Color.Black.copy(alpha = 0.62f),
                         modifier = Modifier
-                            .align(Alignment.TopStart)
+                            .align(Alignment.TopEnd)
                             .padding(8.dp),
                     ) {
                         Text(
@@ -916,8 +916,8 @@ private fun FreshReleaseCard(
             YouTubeMixArtworkBadge(
                 title = item.title,
                 browseId = item.browseId,
-                modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
-                size = 18.dp,
+                modifier = Modifier.align(Alignment.TopStart),
+                size = 24.dp,
             )
             recommendation.badge?.let { badge ->
                 Surface(
@@ -1011,7 +1011,7 @@ private fun HiddenGemsCluster(
                                     title = rec.item.title,
                                     browseId = rec.item.browseId,
                                     modifier = Modifier.align(Alignment.TopStart),
-                                    size = 12.dp,
+                                    size = 16.dp,
                                 )
                             }
                             Spacer(Modifier.width(9.dp))

@@ -26,33 +26,18 @@ fun isYouTubeGeneratedMixArtwork(title: String, browseId: String?): Boolean {
     return id.startsWith("RD") ||
         normalized == "supermix" ||
         normalized == "your mix" ||
+        normalized.contains("party starters") ||
         normalized.matches(Regex("my mix(?:\\s+\\d+)?")) ||
-        normalized.matches(Regex("(?:daily|artist|discover|discovery|new release|chill|workout|focus) mix(?:\\s+\\d+)?"))
+        normalized.matches(Regex("(?:daily|artist|discover|discovery|new release|chill|workout|focus|party|mood|genre) mix(?:\\s+\\d+)?"))
 }
 
-/** Covers the tiny YouTube Music source mark baked into generated mix artwork. */
+/** Covers the tiny YouTube Music source mark baked into generated mix artwork (Disabled). */
 @Composable
 fun YouTubeMixArtworkBadge(
     title: String,
     browseId: String?,
     modifier: Modifier = Modifier,
-    size: Dp = 28.dp,
+    size: Dp = 24.dp,
 ) {
-    if (!isYouTubeGeneratedMixArtwork(title, browseId)) return
-    Surface(
-        shape = CircleShape,
-        color = Color(0xE617191C),
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f),
-        ),
-        modifier = modifier.size(size),
-    ) {
-        Image(
-            painter = painterResource(Res.drawable.nevtune_mark),
-            contentDescription = "NevTune+",
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.padding(size * 0.19f).size(size * 0.62f),
-        )
-    }
+    // Disabled: NevTune+ overlay badge removed as requested.
 }

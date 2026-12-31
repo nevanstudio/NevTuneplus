@@ -1061,8 +1061,8 @@ private fun ReleaseHeader(
             YouTubeMixArtworkBadge(
                 title = page.title,
                 browseId = page.browseId,
-                modifier = Modifier.align(Alignment.TopStart).padding(14.dp),
-                size = 28.dp,
+                modifier = Modifier.align(Alignment.TopStart),
+                size = 40.dp,
             )
         }
 
@@ -2287,7 +2287,7 @@ private fun TopReleaseCard(
                 title = item.title,
                 browseId = item.browseId,
                 modifier = Modifier.align(Alignment.TopStart),
-                size = 16.dp,
+                size = 24.dp,
             )
         }
         Spacer(Modifier.width(14.dp))
@@ -2385,7 +2385,7 @@ private fun SectionCard(
                 title = item.title,
                 browseId = item.browseId,
                 modifier = Modifier.align(Alignment.TopStart),
-                size = 16.dp,
+                size = 24.dp,
             )
         }
         Spacer(Modifier.height(8.dp))

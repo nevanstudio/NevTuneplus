@@ -30,7 +30,13 @@ import com.nevanstudio.nevtuneplus.ui.player.AndroidPlayerHost
 import com.nevanstudio.nevtuneplus.ui.player.PlayerPlatform
 import com.nevanstudio.nevtuneplus.data.canvas.CanvasCache
 import com.nevanstudio.nevtuneplus.data.smb.SmbCoverFetcher
+import coil3.getExtra
+import coil3.intercept.Interceptor
+import coil3.network.NetworkHeaders
+import coil3.network.httpHeaders
+import com.nevanstudio.nevtuneplus.data.model.ArtworkRequestPolicy
 import com.nevanstudio.nevtuneplus.data.webdav.WebDavCoilAuth
+import com.nevanstudio.nevtuneplus.ui.player.PlayerArtworkPolicy
 import com.nevanstudio.nevtuneplus.data.canvas.SpotifyToken
 import com.nevanstudio.nevtuneplus.data.spotify.SpotifyLibrary
 import com.nevanstudio.nevtuneplus.playback.AudioCache
@@ -237,12 +243,16 @@ open class NevTunePlusApplication : Application(), SingletonImageLoader.Factory 
     protected val coilHttpClient: OkHttpClient by lazy {
         Http.client.newBuilder()
             .addInterceptor { chain ->
-                val builder = chain.request().newBuilder()
+                val incoming = chain.request()
+                val bypassArtworkBlock =
+                    incoming.header(ArtworkRequestPolicy.BYPASS_NETWORK_BLOCK_HEADER) == "1"
+                val builder = incoming.newBuilder()
+                    .removeHeader(ArtworkRequestPolicy.BYPASS_NETWORK_BLOCK_HEADER)
                     .header(
                         "User-Agent",
                         "NevTune+/${BuildConfig.VERSION_NAME} (Android; +https://github.com/nevanstudio/NevTuneplus)",
                     )
-                if (com.nevanstudio.nevtuneplus.data.model.ArtworkRequestPolicy.blockNetwork) {
+                if (ArtworkRequestPolicy.blockNetwork && !bypassArtworkBlock) {
                     builder.cacheControl(okhttp3.CacheControl.FORCE_CACHE)
                 }
                 chain.proceed(builder.build())
@@ -267,6 +277,16 @@ open class NevTunePlusApplication : Application(), SingletonImageLoader.Factory 
             // Coil's own transport never sees Http.client's interceptor, so
             // the header is attached per request instead. See WebDavCoilAuth.
             .components {
+                add(Interceptor { chain ->
+                    val request = chain.request
+                    if (!request.getExtra(PlayerArtworkPolicy.bypassNetworkBlock)) {
+                        return@Interceptor chain.proceed()
+                    }
+                    val headers = NetworkHeaders.Builder(request.httpHeaders)
+                        .set(ArtworkRequestPolicy.BYPASS_NETWORK_BLOCK_HEADER, "1")
+                        .build()
+                    chain.withRequest(request.newBuilder().httpHeaders(headers).build()).proceed()
+                })
                 add(WebDavCoilAuth())
                 // Covers filed on the SMB share; anything else falls
                 // through to Coil's own fetchers. See SmbCoverFetcher.

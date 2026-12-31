@@ -1194,7 +1194,7 @@ private fun LibraryListRow(
                     title = item.title,
                     browseId = item.browseId,
                     modifier = Modifier.align(Alignment.TopStart),
-                    size = 12.dp,
+                    size = 14.dp,
                 )
             } else {
                 Icon(

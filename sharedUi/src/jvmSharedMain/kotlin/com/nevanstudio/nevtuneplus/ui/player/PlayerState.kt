@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import coil3.Extras
 import coil3.PlatformContext
 import coil3.compose.LocalPlatformContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -86,6 +87,15 @@ internal fun rememberCanvasArtwork(song: Song): CanvasArtwork? {
 }
 
 /**
+ * Coil request extras used by Now Playing artwork requests so the platform
+ * image loader always fetches full-quality artwork even when Data Saver or
+ * mobile-data artwork blocking is enabled.
+ */
+object PlayerArtworkPolicy {
+    val bypassNetworkBlock: Extras.Key<Boolean> = Extras.Key(default = false)
+}
+
+/**
  * The player's cover: the one request every surface draws it from, whether it
  * has loaded, and the bounded retries after a failure.
  *
@@ -141,12 +151,15 @@ internal class PlayerArtwork(val url: String?, private val context: PlatformCont
         ImageRequest.Builder(context)
             .data(url)
             .size(ART_PX)
-            // What makes a retry a new request as far as Coil's model comparison
-            // is concerned. Only from the second go onwards, so the ordinary
-            // request stays byte-identical to the one the mesh and the palette
-            // make of the same cover and goes on sharing their memory-cache
-            // entry. The disk key is unaffected either way.
-            .apply { if (attempt > 0) memoryCacheKeyExtra("attempt", attempt.toString()) }
+            .apply {
+                extras[PlayerArtworkPolicy.bypassNetworkBlock] = true
+                // What makes a retry a new request as far as Coil's model comparison
+                // is concerned. Only from the second go onwards, so the ordinary
+                // request stays byte-identical to the one the mesh and the palette
+                // make of the same cover and goes on sharing their memory-cache
+                // entry. The disk key is unaffected either way.
+                if (attempt > 0) memoryCacheKeyExtra("attempt", attempt.toString())
+            }
             .build()
     }
 
@@ -170,7 +183,7 @@ internal class PlayerArtwork(val url: String?, private val context: PlatformCont
 @Composable
 internal fun rememberPlayerArtwork(remoteArt: String?): PlayerArtwork {
     val context = LocalPlatformContext.current
-    val artUrl = remoteArt?.artworkAt(ART_PX)
+    val artUrl = remoteArt?.artworkAt(ART_PX, respectPolicy = false)
     val art = remember(artUrl) { PlayerArtwork(artUrl, context) }
     LaunchedEffect(artUrl, art.failed) {
         // A track with no artwork at all fails immediately and would fail

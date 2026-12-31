@@ -1851,8 +1851,8 @@ internal fun CompactDiscoveryCard(
                 YouTubeMixArtworkBadge(
                     title = item.title,
                     browseId = item.browseId,
-                    modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
-                    size = 20.dp,
+                    modifier = Modifier.align(Alignment.TopStart),
+                    size = 24.dp,
                 )
                 if (isCurrent && isPlaying) {
                     SearchPlayingBars(Modifier.align(Alignment.Center))
@@ -2181,7 +2181,7 @@ internal fun ShelfCard(
                         title = item.title,
                         browseId = item.browseId,
                         modifier = Modifier.align(Alignment.TopStart),
-                        size = 18.dp,
+                        size = 24.dp,
                     )
                     if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
                 }

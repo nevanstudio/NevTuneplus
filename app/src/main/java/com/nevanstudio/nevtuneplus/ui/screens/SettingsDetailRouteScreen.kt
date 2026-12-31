@@ -466,9 +466,9 @@ internal fun SettingsDetailRouteScreen(
                             icon = Icons.Rounded.Shield,
                             title = "Data Saver Mode",
                             subtitle = if (dataSaverEnabled) {
-                                "Active · Caps streaming to Low (~29 MB/hr), caps artwork at 256px, and pauses preloading"
+                                "Active · Caps streaming to Low (~29 MB/hr), caps list artwork at 256px (Now Playing stays high quality), and pauses preloading"
                             } else {
-                                "Reduces mobile data by capping stream bitrate, artwork resolution, and preloading"
+                                "Reduces mobile data by capping stream bitrate, list artwork resolution, and preloading"
                             },
                             badge = if (dataSaverEnabled) "ON" else null,
                             trailing = {
@@ -510,7 +510,7 @@ internal fun SettingsDetailRouteScreen(
                         SettingsRow(
                             icon = Icons.Rounded.WebAssetOff,
                             title = "Disable artwork loading on mobile data",
-                            subtitle = "Shows cached covers only on cellular; stops uncached thumbnail fetches",
+                            subtitle = "Shows cached covers only on cellular; stops uncached thumbnail fetches (Now Playing still loads high quality)",
                             trailing = {
                                 Switch(
                                     checked = !autoLoadArtworkOnMobileData,

@@ -1042,7 +1042,7 @@ private fun BrowseRow(
                 title = item.title,
                 browseId = item.browseId,
                 modifier = Modifier.align(Alignment.TopStart),
-                size = 12.dp,
+                size = 14.dp,
             )
         }
         Spacer(Modifier.width(14.dp))

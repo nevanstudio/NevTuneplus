@@ -99,19 +99,21 @@ fun rememberFullArtworkBlurImage(
     imageUrl: String?,
     artPx: Int = CARD_ART_PX,
     prepare: Boolean = true,
+    bypassPolicy: Boolean = false,
 ): ImageBitmap? {
     val context = LocalPlatformContext.current
     val perf = LocalAdaptivePerformance.current
     var image by remember(imageUrl) { mutableStateOf(imageUrl?.let(fullBlurCache::get)) }
 
-    LaunchedEffect(imageUrl, artPx, prepare, perf.disableBlurAndGlass) {
+    LaunchedEffect(imageUrl, artPx, prepare, perf.disableBlurAndGlass, bypassPolicy) {
         if (!prepare || perf.disableBlurAndGlass || imageUrl == null || image != null) return@LaunchedEffect
         val request = ImageRequest.Builder(context)
             // Same URL as the player's 1200px sleeve, so this is a small decode
             // from Coil's shared fetch/disk result rather than another download.
-            .data(imageUrl.artworkAt(artPx))
+            .data(imageUrl.artworkAt(artPx, respectPolicy = !bypassPolicy))
             .size(FULL_BLUR_SOURCE_PX)
             .forPixelAccess()
+            .apply { if (bypassPolicy) extras[PlayerArtworkPolicy.bypassNetworkBlock] = true }
             .build()
         val result = SingletonImageLoader.get(context).execute(request)
         val bitmap = (result as? SuccessResult)?.image?.toImageBitmap() ?: return@LaunchedEffect
@@ -196,6 +198,7 @@ fun rememberArtworkMesh(
      * second copy of the same cover comes over the wire.
      */
     artPx: Int = CARD_ART_PX,
+    bypassPolicy: Boolean = false,
 ): ArtworkMesh? {
     val context = LocalPlatformContext.current
     // The last mesh that was on screen, whatever it was read from. A cover
@@ -220,12 +223,13 @@ fun rememberArtworkMesh(
     }
     LaunchedEffect(mesh) { heldMesh.value = mesh }
 
-    LaunchedEffect(imageUrl, artPx) {
+    LaunchedEffect(imageUrl, artPx, bypassPolicy) {
         if (imageUrl == null || meshUrl == imageUrl) return@LaunchedEffect
         val request = ImageRequest.Builder(context)
-            .data(imageUrl.artworkAt(artPx))
+            .data(imageUrl.artworkAt(artPx, respectPolicy = !bypassPolicy))
             .size(MESH_PX)
             .forPixelAccess() // the sleeve has to be read back pixel by pixel
+            .apply { if (bypassPolicy) extras[PlayerArtworkPolicy.bypassNetworkBlock] = true }
             .build()
         // Tried more than once, because this effect is keyed on the artwork and
         // nothing else: a read that fails is not retried by Coil and cannot be

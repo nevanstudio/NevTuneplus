@@ -2727,7 +2727,7 @@ private fun ArtistCarouselCard(
                 title = item.title,
                 browseId = item.browseId,
                 modifier = Modifier.align(Alignment.TopStart),
-                size = 16.dp,
+                size = 24.dp,
             )
             if (showPlayBadge) {
                 Box(

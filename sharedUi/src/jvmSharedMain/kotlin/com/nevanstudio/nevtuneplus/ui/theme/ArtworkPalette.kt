@@ -28,6 +28,7 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import com.nevanstudio.nevtuneplus.data.model.CARD_ART_PX
 import com.nevanstudio.nevtuneplus.data.model.artworkAt
+import com.nevanstudio.nevtuneplus.ui.player.PlayerArtworkPolicy
 import com.nevanstudio.nevtuneplus.ui.player.PlayerPlatform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -152,7 +153,8 @@ fun rememberArtworkPalette(
 fun rememberArtworkTopBandLuminance(
     imageUrl: String?,
     artPx: Int = CARD_ART_PX,
-): Float? = rememberArtworkSeed(imageUrl, artPx)?.topBandLuminance
+    bypassPolicy: Boolean = false,
+): Float? = rememberArtworkSeed(imageUrl, artPx, bypassPolicy)?.topBandLuminance
 
 /**
  * The pale tint the player sets its secondary text and glyphs in, or null
@@ -169,8 +171,12 @@ fun rememberArtworkTopBandLuminance(
  * visible: the dominant one if it has real chroma, else the accent.
  */
 @Composable
-fun rememberPlayerTint(imageUrl: String?, artPx: Int = CARD_ART_PX): Color? {
-    val seed = rememberArtworkSeed(imageUrl, artPx)
+fun rememberPlayerTint(
+    imageUrl: String?,
+    artPx: Int = CARD_ART_PX,
+    bypassPolicy: Boolean = false,
+): Color? {
+    val seed = rememberArtworkSeed(imageUrl, artPx, bypassPolicy)
     return remember(seed) { seed?.playerTint() }
 }
 
@@ -196,16 +202,21 @@ private fun Color.chroma(): Float = maxOf(red, green, blue) - minOf(red, green, 
 private const val TINT_MIN_CHROMA = 0.08f
 
 @Composable
-private fun rememberArtworkSeed(imageUrl: String?, artPx: Int): Seed? {
+private fun rememberArtworkSeed(
+    imageUrl: String?,
+    artPx: Int,
+    bypassPolicy: Boolean = false,
+): Seed? {
     val context = LocalPlatformContext.current
     var seed by remember(imageUrl) { mutableStateOf(imageUrl?.let(seedCache::get)) }
 
-    LaunchedEffect(imageUrl, artPx) {
+    LaunchedEffect(imageUrl, artPx, bypassPolicy) {
         if (imageUrl == null || seed != null) return@LaunchedEffect
         val request = ImageRequest.Builder(context)
-            .data(imageUrl.artworkAt(artPx))
+            .data(imageUrl.artworkAt(artPx, respectPolicy = !bypassPolicy))
             .size(PALETTE_PX)
             .forPixelAccess()
+            .apply { if (bypassPolicy) extras[PlayerArtworkPolicy.bypassNetworkBlock] = true }
             .build()
         val result = SingletonImageLoader.get(context).execute(request)
         val bitmap = (result as? SuccessResult)?.image?.toImageBitmap() ?: return@LaunchedEffect

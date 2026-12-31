@@ -1492,7 +1492,7 @@ Project: NevTune+
     <string name="share_card_preview_cd">Podgląd karty udostępniania</string>
     <string name="share_card_creating">Tworzenie obrazu…</string>
     <string name="share_card_lyric_placeholder">Twój tekst pojawi się tutaj</string>
-    <string name="spotify_library_title">Twoja biblioteka playlist</string>
+ZUH    <string name="spotify_library_title">Twoja biblioteka playlist</string>
     <string name="spotify_library_count">%1$d playlist w Twoim Spotify</string>
     <string name="spotify_library_search">Szukaj playlist lub twórców</string>
     <string name="spotify_library_grid">Siatka</string>
