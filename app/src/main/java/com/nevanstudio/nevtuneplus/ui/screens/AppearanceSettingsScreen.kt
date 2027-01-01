@@ -568,11 +568,12 @@ private fun PaletteDisc(
 }
 
 @Composable
-private fun AppearanceSegmentedControl(
+internal fun AppearanceSegmentedControl(
     options: List<String>,
     selectedIndex: Int,
     enabled: (Int) -> Boolean = { true },
     onSelect: (Int) -> Unit,
+    maxLabelLines: Int = 1,
 ) {
     val shape = RoundedCornerShape(22.dp)
     Row(
@@ -608,8 +609,9 @@ private fun AppearanceSegmentedControl(
                         selected -> MaterialTheme.colorScheme.onPrimary
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    maxLines = 1,
+                    maxLines = maxLabelLines,
                     overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
             }
         }
@@ -658,13 +660,15 @@ private fun RowScope.FontChoiceTile(
 }
 
 @Composable
-private fun MotionSettingTile(
+internal fun MotionSettingTile(
     title: String,
     checked: Boolean,
     subtitle: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     onClick: () -> Unit,
+    maxTitleLines: Int = 2,
+    maxSubtitleLines: Int = 2,
 ) {
     val shape = RoundedCornerShape(24.dp)
     Column(
@@ -713,14 +717,14 @@ private fun MotionSettingTile(
                 text = title,
                 style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
                 color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
+                maxLines = maxTitleLines,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
+                maxLines = maxSubtitleLines,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -728,7 +732,7 @@ private fun MotionSettingTile(
 }
 
 @Composable
-private fun AppearanceSectionHeading(text: String) {
+internal fun AppearanceSectionHeading(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.headlineMedium.copy(fontSize = 22.sp, fontWeight = FontWeight.SemiBold),
@@ -737,7 +741,7 @@ private fun AppearanceSectionHeading(text: String) {
 }
 
 @Composable
-private fun AppearanceCard(content: @Composable () -> Unit) {
+internal fun AppearanceCard(content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -751,7 +755,7 @@ private fun AppearanceCard(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun AppearanceToggleRow(
+internal fun AppearanceToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -799,7 +803,7 @@ private fun AppearanceToggleRow(
 }
 
 @Composable
-private fun AppearanceLinkRow(
+internal fun AppearanceLinkRow(
     title: String,
     subtitle: String,
     onClick: () -> Unit,

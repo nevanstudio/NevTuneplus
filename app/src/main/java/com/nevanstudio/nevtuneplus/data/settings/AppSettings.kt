@@ -868,28 +868,35 @@ object AppSettings {
 
     /** The ceiling that applies to a stream started right now. */
     val effectiveAudioQuality: AudioQuality
-        get() {
-            val chosen = if (meteredConnection.value == true) {
-                audioQualityCellular.value
-            } else {
-                audioQualityWifi.value
-            }
-            val networkCap = when (downstreamBandwidthKbps.value) {
-                in 1..499 -> AudioQuality.LOW
-                in 500..1499 -> AudioQuality.MEDIUM
-                in 1500..4999 -> AudioQuality.HIGH
-                else -> chosen
-            }
-            var bounded = if (chosen.ordinal > networkCap.ordinal) networkCap else chosen
-            if (wifiOnlyHighQuality.value && meteredConnection.value == true && bounded.ordinal > AudioQuality.MEDIUM.ordinal) {
-                bounded = AudioQuality.MEDIUM
-            }
-            if (dataSaverActive && bounded.ordinal > AudioQuality.LOW.ordinal) {
-                bounded = AudioQuality.LOW
-            }
-            val cap = streamCeilingOverride.value ?: return bounded
-            return if (bounded.ordinal > cap.ordinal) cap else bounded
+        get() = effectiveAudioQualityForNetwork(meteredConnection.value == true)
+
+    /**
+     * Resolves the same quality ceiling used by playback for a supplied
+     * connection type. Settings can use this to preview Wi-Fi and mobile
+     * estimates without changing the device's detected connection.
+     */
+    fun effectiveAudioQualityForNetwork(isMetered: Boolean): AudioQuality {
+        val chosen = if (isMetered) {
+            audioQualityCellular.value
+        } else {
+            audioQualityWifi.value
         }
+        val networkCap = when (downstreamBandwidthKbps.value) {
+            in 1..499 -> AudioQuality.LOW
+            in 500..1499 -> AudioQuality.MEDIUM
+            in 1500..4999 -> AudioQuality.HIGH
+            else -> chosen
+        }
+        var bounded = if (chosen.ordinal > networkCap.ordinal) networkCap else chosen
+        if (wifiOnlyHighQuality.value && isMetered && bounded.ordinal > AudioQuality.MEDIUM.ordinal) {
+            bounded = AudioQuality.MEDIUM
+        }
+        if (dataSaverActive && bounded.ordinal > AudioQuality.LOW.ordinal) {
+            bounded = AudioQuality.LOW
+        }
+        val cap = streamCeilingOverride.value ?: return bounded
+        return if (bounded.ordinal > cap.ordinal) cap else bounded
+    }
 
     /**
      * Whether a download may start on the connection in hand.
