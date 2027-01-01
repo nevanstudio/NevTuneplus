@@ -3,6 +3,7 @@
 package com.nevanstudio.nevtuneplus.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -14,13 +15,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Upgrade
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -63,6 +69,7 @@ internal fun alertCardWidth(availableWidth: androidx.compose.ui.unit.Dp): androi
 internal val SCRIM_COLOR = Color.Black.copy(alpha = 0.28f)
 
 private val DOWNLOAD_ROW_HEIGHT = 4.dp
+private val UPDATE_DIALOG_CORNER = 28.dp
 
 /** How much of the card's height the release notes are allowed to fill before scrolling. */
 private val NOTES_MAX_HEIGHT = 220.dp
@@ -90,6 +97,7 @@ private val NOTES_MAX_HEIGHT = 220.dp
 fun UpdateAvailableDialog(
     version: String,
     notes: String?,
+    hasApk: Boolean = true,
     modifier: Modifier = Modifier,
     requiresManualMigration: Boolean,
     migrationAlreadyInstalled: Boolean = false,
@@ -102,7 +110,7 @@ fun UpdateAvailableDialog(
 ) {
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val state by AppUpdateChecker.download.collectAsStateWithLifecycle()
-    val shape = RoundedCornerShape(ALERT_CORNER)
+    val shape = RoundedCornerShape(UPDATE_DIALOG_CORNER)
 
     BoxWithConstraints(
         modifier = modifier
@@ -136,6 +144,7 @@ fun UpdateAvailableDialog(
                         )
                     },
                 )
+                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), shape)
                 // Swallows the tap before it reaches the scrim behind, so
                 // touching the card itself never dismisses it.
                 .clickable(
@@ -148,18 +157,43 @@ fun UpdateAvailableDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 19.dp),
+                    .padding(horizontal = 20.dp, vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Upgrade,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(27.dp),
+                    )
+                }
                 Text(
                     text = stringResource(R.string.software_update),
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.W600,
+                    modifier = Modifier.padding(top = 12.dp),
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.SemiBold,
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                 )
+
+                if (!requiresManualMigration) {
+                    Text(
+                        text = stringResource(R.string.update_available, version),
+                        modifier = Modifier.padding(top = 5.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center,
+                    )
+                }
 
                 if (requiresManualMigration) {
                     Text(
@@ -209,7 +243,7 @@ fun UpdateAvailableDialog(
                         Modifier
                             .padding(top = 12.dp)
                             .fillMaxWidth()
-                            .height(DOWNLOAD_ROW_HEIGHT)
+                            .height(5.dp)
                             .clip(RoundedCornerShape(DOWNLOAD_ROW_HEIGHT / 2))
                             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)),
                     ) {
@@ -223,6 +257,17 @@ fun UpdateAvailableDialog(
                             )
                         }
                     }
+                }
+                if (downloading != null && downloading.fraction > 0f) {
+                    Text(
+                        text = "${(downloading.fraction * 100).toInt()}%",
+                        modifier = Modifier
+                            .padding(top = 5.dp)
+                            .fillMaxWidth(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End,
+                    )
                 }
                 if (state is AppUpdateChecker.DownloadState.Failed) {
                     Text(
@@ -255,6 +300,14 @@ fun UpdateAvailableDialog(
                     Box(
                         modifier = Modifier
                             .padding(top = 4.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                            .border(
+                                1.dp,
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.12f),
+                                RoundedCornerShape(16.dp),
+                            )
+                            .padding(12.dp)
                             .heightIn(max = NOTES_MAX_HEIGHT)
                             .verticalScroll(rememberScrollState()),
                     ) {
@@ -275,9 +328,8 @@ fun UpdateAvailableDialog(
             AlertRule()
             when {
                 requiresManualMigration -> {
-                    AlertAction(
+                    UpdatePrimaryAction(
                         label = stringResource(R.string.open_v189_release),
-                        emphasised = true,
                         onClick = onDownload,
                     )
                     AlertRule()
@@ -287,22 +339,54 @@ fun UpdateAvailableDialog(
                     AlertAction(label = stringResource(R.string.cancel), emphasised = false, onClick = onCancelDownload)
                 }
                 state is AppUpdateChecker.DownloadState.Ready -> {
-                    AlertAction(label = stringResource(R.string.install_now), emphasised = true, onClick = onInstall)
+                    UpdatePrimaryAction(label = stringResource(R.string.install_now), onClick = onInstall)
                     AlertRule()
                     AlertAction(label = stringResource(R.string.later), emphasised = false, onClick = onDismiss)
                 }
                 state is AppUpdateChecker.DownloadState.Failed -> {
-                    AlertAction(label = stringResource(R.string.try_again), emphasised = true, onClick = onDownload)
+                    UpdatePrimaryAction(label = stringResource(R.string.try_again), onClick = onDownload)
                     AlertRule()
                     AlertAction(label = stringResource(R.string.open_releases_page), emphasised = false, onClick = onOpenReleasePage)
                 }
                 else -> {
-                    AlertAction(label = stringResource(R.string.download_now), emphasised = true, onClick = onDownload)
+                    UpdatePrimaryAction(
+                        label = stringResource(if (hasApk) R.string.download_now else R.string.open_releases_page),
+                        onClick = if (hasApk) onDownload else onOpenReleasePage,
+                    )
                     AlertRule()
                     AlertAction(label = stringResource(R.string.remind_me_later), emphasised = false, onClick = onDismiss)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun UpdatePrimaryAction(label: String, onClick: () -> Unit) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 7.dp)
+            .height(50.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                if (pressed) MaterialTheme.colorScheme.primary.copy(alpha = 0.84f)
+                else MaterialTheme.colorScheme.primary,
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onPrimary,
+        )
     }
 }
 

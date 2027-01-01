@@ -900,6 +900,12 @@ private fun NevTunePlusApp(
             showUpdateDialog = true
         }
     }
+    LaunchedEffect(updateNotice?.version, onboardingComplete) {
+        val update = updateNotice ?: return@LaunchedEffect
+        if (onboardingComplete && !update.requiresManualMigration && update.apkUrl != null) {
+            AppUpdateChecker.downloadApk(context)
+        }
+    }
     val query by viewModel.query.collectAsStateWithLifecycle()
     val results by viewModel.results.collectAsStateWithLifecycle()
     val exploreState by viewModel.explore.collectAsStateWithLifecycle()
@@ -6332,6 +6338,7 @@ LibraryScreen(
                 UpdateAvailableDialog(
                     version = update.version,
                     notes = update.notes,
+                    hasApk = update.apkUrl != null,
                     requiresManualMigration = update.requiresManualMigration,
                     hazeState = hazeState,
                     // A download in progress keeps running behind the closed

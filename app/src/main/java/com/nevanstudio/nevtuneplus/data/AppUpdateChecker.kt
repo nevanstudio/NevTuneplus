@@ -283,6 +283,9 @@ object AppUpdateChecker {
     suspend fun downloadApk(context: Context): Unit = withContext(Dispatchers.IO) {
         val info = _available.value ?: return@withContext
         val url = info.apkUrl ?: return@withContext
+        if (_download.value is DownloadState.Downloading || _download.value is DownloadState.Ready) {
+            return@withContext
+        }
         downloadCancelled = false
         _download.value = DownloadState.Downloading(0f)
 
