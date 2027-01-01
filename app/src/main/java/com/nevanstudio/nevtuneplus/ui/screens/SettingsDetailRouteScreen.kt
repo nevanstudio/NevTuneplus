@@ -150,7 +150,6 @@ import com.nevanstudio.nevtuneplus.data.CrashReporter
 import com.nevanstudio.nevtuneplus.data.LocalMediaRepository
 import com.nevanstudio.nevtuneplus.data.NerdStats
 import com.nevanstudio.nevtuneplus.data.lyrics.translationLanguageName
-import com.nevanstudio.nevtuneplus.data.settings.AppFontChoice
 import com.nevanstudio.nevtuneplus.data.settings.AppSettings
 import com.nevanstudio.nevtuneplus.data.settings.AudioQuality
 import com.nevanstudio.nevtuneplus.data.settings.AutomixPerformanceMode
@@ -158,7 +157,6 @@ import com.nevanstudio.nevtuneplus.data.settings.DownloadQuality
 import com.nevanstudio.nevtuneplus.data.settings.OutputPcmMode
 import com.nevanstudio.nevtuneplus.data.settings.SearchHistory
 import com.nevanstudio.nevtuneplus.data.settings.ThemeColorSource
-import com.nevanstudio.nevtuneplus.data.settings.ThemeMode
 import com.nevanstudio.nevtuneplus.data.sources.DeviceCodecs
 import com.nevanstudio.nevtuneplus.data.stats.Backup
 import com.nevanstudio.nevtuneplus.data.stats.ListeningStats
@@ -166,7 +164,6 @@ import com.nevanstudio.nevtuneplus.data.stats.LocalLibraryStore
 import com.nevanstudio.nevtuneplus.playback.AudioCache
 import com.nevanstudio.nevtuneplus.playback.AudioOutputStatus
 import com.nevanstudio.nevtuneplus.ui.components.NevTunePlusAlertDialog as AlertDialog
-import com.nevanstudio.nevtuneplus.ui.components.isGlassSupported
 import com.nevanstudio.nevtuneplus.ui.components.languageDisplayNameRes
 import com.nevanstudio.nevtuneplus.ui.icons.NevTunePlusIcons
 import com.nevanstudio.nevtuneplus.ui.navigation.SettingsSection
@@ -176,7 +173,6 @@ import com.nevanstudio.nevtuneplus.ui.performance.PerformanceTier
 import com.nevanstudio.nevtuneplus.ui.performance.isProfileDemandingForHardware
 import com.nevanstudio.nevtuneplus.ui.performance.resolvePerformanceRefreshRate
 import com.nevanstudio.nevtuneplus.ui.performance.supportedPerformanceRefreshRates
-import com.nevanstudio.nevtuneplus.ui.player.fullBleedArtworkAvailable
 import com.nevanstudio.nevtuneplus.ui.screens.settings.SettingsLargeTitle
 import com.nevanstudio.nevtuneplus.ui.screens.settings.SettingsTopBar
 import com.nevanstudio.nevtuneplus.wear.WatchInstaller
@@ -243,29 +239,11 @@ internal fun SettingsDetailRouteScreen(
     val dolbyAtmosSupported = DeviceCodecs.playsDolbyAtmos
     val spatialAudio by AppSettings.spatialAudio.collectAsStateWithLifecycle()
     val nerdStats by AppSettings.showNerdStats.collectAsStateWithLifecycle()
-    val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val progressiveScrollEdgeBlur by AppSettings.progressiveScrollEdgeBlur.collectAsStateWithLifecycle()
-    val liquidGlass by AppSettings.liquidGlass.collectAsStateWithLifecycle()
-    val liquidGlassSupported = isGlassSupported()
-    val lyricsBlur by AppSettings.lyricsBlur.collectAsStateWithLifecycle()
-    val animatedCanvas by AppSettings.animatedCanvas.collectAsStateWithLifecycle()
-    val canvasOverCellular by AppSettings.canvasOverCellular.collectAsStateWithLifecycle()
     val signatureApiEnabled by AppSettings.signatureApiEnabled.collectAsStateWithLifecycle()
     val signatureApiUrl by AppSettings.signatureApiUrl.collectAsStateWithLifecycle()
-    val fullBleedArtwork by AppSettings.fullBleedArtwork.collectAsStateWithLifecycle()
-    val legacyMeshGradient by AppSettings.legacyMeshGradient.collectAsStateWithLifecycle()
-    val syncedLyrics by AppSettings.syncedLyrics.collectAsStateWithLifecycle()
-    val lyricsSources by AppSettings.lyricsSources.collectAsStateWithLifecycle()
     val translationLanguage by AppSettings.translationLanguage.collectAsStateWithLifecycle()
-    val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
-    val amoledTheme by AppSettings.amoledTheme.collectAsStateWithLifecycle()
-    val colorSource by AppSettings.colorSource.collectAsStateWithLifecycle()
     val customColorScheme by AppSettings.customColorScheme.collectAsStateWithLifecycle()
-    val useExactArtworkColors by AppSettings.useExactArtworkColors.collectAsStateWithLifecycle()
-    val extractedAlbumSeedColor by AppSettings.extractedAlbumSeedColor.collectAsStateWithLifecycle()
     var showCustomColorSheet by rememberSaveable(settingsEntryId) { mutableStateOf(false) }
-    val fontChoice by AppSettings.fontChoice.collectAsStateWithLifecycle()
     val outputPcmMode by AppSettings.outputPcmMode.collectAsStateWithLifecycle()
     val preferUsbDac by AppSettings.preferUsbDac.collectAsStateWithLifecycle()
     val loudnessNormalization by AppSettings.loudnessNormalization.collectAsStateWithLifecycle()
@@ -427,6 +405,7 @@ internal fun SettingsDetailRouteScreen(
         SettingsTopBar(
             backLabel = parentLabel,
             onBack = onBack,
+            appearanceStyle = section == SettingsSection.APPEARANCE,
             modifier = Modifier
                 .padding(horizontal = 16.dp)
                 .padding(top = 6.dp),
@@ -439,12 +418,27 @@ internal fun SettingsDetailRouteScreen(
                 .verticalScroll(scrollState)
                 .padding(bottom = 28.dp),
         ) {
-            SettingsLargeTitle(
-                title = screenTitle,
-                modifier = Modifier
-                    .padding(horizontal = 16.dp)
-                    .padding(top = 8.dp, bottom = 6.dp),
-            )
+            if (section == SettingsSection.APPEARANCE) {
+                Text(
+                    text = screenTitle,
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontSize = 40.sp,
+                        lineHeight = 48.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 14.dp, bottom = 4.dp),
+                )
+            } else {
+                SettingsLargeTitle(
+                    title = screenTitle,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 8.dp, bottom = 6.dp),
+                )
+            }
 
             when (section) {
                 SettingsSection.AUDIO_QUALITY -> {
@@ -924,237 +918,13 @@ internal fun SettingsDetailRouteScreen(
                 }
 
                 SettingsSection.APPEARANCE -> {
-                    SettingsGroup(header = "Theme & Typography", topSpacing = 12.dp) {
-                        SettingsRow(
-                            icon = Icons.Rounded.Brightness4,
-                            title = stringResource(R.string.theme),
-                        )
-                        SegmentedControl(
-                            options = ThemeMode.entries.map { it.localizedLabel() },
-                            selectedIndex = ThemeMode.entries.indexOf(theme),
-                            onSelect = { AppSettings.setThemeMode(ThemeMode.entries[it]) },
-                            modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
-                        )
-                        RowDivider()
-                        AmoledBlackSettingRow(
-                            themeMode = theme,
-                            amoledTheme = amoledTheme,
-                            onToggleAmoled = AppSettings::setAmoledTheme,
-                        )
-                        RowDivider()
-                        ColorSourceSettingRow(
-                            colorSource = colorSource,
-                            onSelectSource = AppSettings::setColorSource,
-                        )
-                        if (colorSource == ThemeColorSource.ALBUM_ART) {
-                            RowDivider()
-                            AlbumArtOptionsContent(
-                                useExactArtworkColors = useExactArtworkColors,
-                                onToggleExactArtworkColors = AppSettings::setUseExactArtworkColors,
-                                extractedSeedArgb = extractedAlbumSeedColor,
-                            )
-                        }
-                        if (colorSource == ThemeColorSource.CUSTOM) {
-                            RowDivider()
-                            ThemePresetsRowContent(
-                                activeSchemeId = customColorScheme,
-                                onSelectPreset = AppSettings::setCustomColorScheme,
-                                onOpenCustomPicker = { showCustomColorSheet = true },
-                            )
-                        }
-                        RowDivider()
-                        SettingsRow(
-                            icon = Icons.Rounded.Draw,
-                            title = stringResource(R.string.font_choice),
-                            subtitle = stringResource(R.string.font_choice_subtitle),
-                        )
-                        SegmentedControl(
-                            options = AppFontChoice.entries.map { it.label },
-                            selectedIndex = AppFontChoice.entries.indexOf(fontChoice),
-                            onSelect = { AppSettings.setFontChoice(AppFontChoice.entries[it]) },
-                            modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
-                        )
-                    }
-
-                    SettingsGroup(header = "Effects & Motion") {
-                        SettingsRow(
-                            icon = Icons.Rounded.MotionPhotosOff,
-                            title = stringResource(R.string.reduce_animation),
-                            subtitle = stringResource(R.string.reduce_animation_subtitle),
-                            trailing = {
-                                Switch(
-                                    checked = reduceAnimation,
-                                    onCheckedChange = AppSettings::setReduceAnimation,
-                                )
-                            },
-                            onClick = { AppSettings.setReduceAnimation(!reduceAnimation) },
-                        )
-                        RowDivider()
-                        SettingsRow(
-                            icon = Icons.Rounded.BlurOff,
-                            title = stringResource(R.string.reduce_dynamic_blur),
-                            subtitle = stringResource(R.string.reduce_dynamic_blur_subtitle),
-                            trailing = {
-                                Switch(
-                                    checked = reduceDynamicBlur,
-                                    onCheckedChange = AppSettings::setReduceDynamicBlur,
-                                )
-                            },
-                            onClick = { AppSettings.setReduceDynamicBlur(!reduceDynamicBlur) },
-                        )
-                        RowDivider()
-                        SettingsRow(
-                            icon = Icons.Rounded.BlurOn,
-                            title = stringResource(R.string.progressive_scroll_edge_blur),
-                            subtitle = stringResource(R.string.progressive_scroll_edge_blur_subtitle),
-                            trailing = {
-                                Switch(
-                                    checked = progressiveScrollEdgeBlur,
-                                    onCheckedChange = AppSettings::setProgressiveScrollEdgeBlur,
-                                )
-                            },
-                            onClick = { AppSettings.setProgressiveScrollEdgeBlur(!progressiveScrollEdgeBlur) },
-                        )
-                        RowDivider()
-                        SettingsRow(
-                            icon = Icons.Rounded.AutoAwesome,
-                            title = stringResource(R.string.liquid_glass),
-                            subtitle = stringResource(
-                                if (liquidGlassSupported) {
-                                    R.string.liquid_glass_subtitle
-                                } else {
-                                    R.string.liquid_glass_unavailable
-                                },
-                            ),
-                            enabled = liquidGlassSupported,
-                            trailing = {
-                                Switch(
-                                    checked = liquidGlass,
-                                    onCheckedChange = AppSettings::setLiquidGlass,
-                                    enabled = liquidGlassSupported,
-                                )
-                            },
-                            onClick = { AppSettings.setLiquidGlass(!liquidGlass) },
-                        )
-                    }
-
-                    SettingsGroup(header = "Now Playing & Lyrics") {
-                        if (fullBleedArtworkAvailable(windowWidth)) {
-                            SettingsRow(
-                                icon = Icons.Rounded.Fullscreen,
-                                title = stringResource(R.string.full_screen_cover_art),
-                                subtitle = stringResource(R.string.full_screen_cover_art_subtitle),
-                                trailing = {
-                                    Switch(
-                                        checked = fullBleedArtwork,
-                                        onCheckedChange = AppSettings::setFullBleedArtwork,
-                                    )
-                                },
-                                onClick = { AppSettings.setFullBleedArtwork(!fullBleedArtwork) },
-                            )
-                            RowDivider()
-                        }
-                        SettingsRow(
-                            icon = Icons.Rounded.Gradient,
-                            title = stringResource(R.string.legacy_mesh_gradient),
-                            subtitle = stringResource(R.string.legacy_mesh_gradient_subtitle),
-                            trailing = {
-                                Switch(
-                                    checked = legacyMeshGradient,
-                                    onCheckedChange = AppSettings::setLegacyMeshGradient,
-                                )
-                            },
-                            onClick = { AppSettings.setLegacyMeshGradient(!legacyMeshGradient) },
-                        )
-                        RowDivider()
-                        SettingsRow(
-                            icon = Icons.Rounded.Animation,
-                            title = stringResource(R.string.animated_cover_art),
-                            subtitle = stringResource(R.string.animated_cover_art_subtitle),
-                            trailing = {
-                                Switch(
-                                    checked = animatedCanvas,
-                                    onCheckedChange = AppSettings::setAnimatedCanvas,
-                                )
-                            },
-                            onClick = { AppSettings.setAnimatedCanvas(!animatedCanvas) },
-                        )
-                        if (animatedCanvas) {
-                            SettingsSubRow(
-                                title = stringResource(R.string.animated_cover_cellular),
-                                checked = canvasOverCellular,
-                                onCheckedChange = AppSettings::setCanvasOverCellular,
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable(onClick = onSpotifyCanvasAuth)
-                                    .padding(start = ROW_INSET, end = ROW_INSET, top = 4.dp, bottom = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.integrate_spotify_canvas),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Chevron()
-                            }
-                        }
-                        RowDivider()
-                        SettingsRow(
-                            icon = Icons.AutoMirrored.Rounded.Notes,
-                            title = stringResource(R.string.synced_lyrics),
-                            subtitle = stringResource(R.string.synced_lyrics_subtitle),
-                            trailing = {
-                                Switch(
-                                    checked = syncedLyrics,
-                                    onCheckedChange = AppSettings::setSyncedLyrics,
-                                )
-                            },
-                            onClick = { AppSettings.setSyncedLyrics(!syncedLyrics) },
-                        )
-                        if (syncedLyrics) {
-                            RowDivider()
-                            SettingsRow(
-                                icon = Icons.Rounded.BlurOn,
-                                title = stringResource(R.string.blur_unfocused_lyrics),
-                                subtitle = stringResource(R.string.blur_unfocused_lyrics_subtitle),
-                                trailing = {
-                                    Switch(
-                                        checked = lyricsBlur,
-                                        onCheckedChange = AppSettings::setLyricsBlur,
-                                    )
-                                },
-                                onClick = { AppSettings.setLyricsBlur(!lyricsBlur) },
-                            )
-                            RowDivider()
-                            SettingsRow(
-                                icon = Icons.Rounded.Language,
-                                title = stringResource(R.string.lyrics_sources),
-                                subtitle = lyricsSources
-                                    .sortedBy { it.ordinal }
-                                    .joinToString(", ") { it.label }
-                                    .ifEmpty { stringResource(R.string.no_lyrics_sources_enabled) },
-                                trailing = { Chevron() },
-                                onClick = onLyricsSources,
-                            )
-                            RowDivider()
-                            SettingsRow(
-                                icon = Icons.Rounded.Translate,
-                                title = stringResource(R.string.translation_language),
-                                subtitle = if (translationLanguage.isBlank()) {
-                                    stringResource(R.string.translation_language_subtitle)
-                                } else {
-                                    translationLanguageName(translationLanguage, locale)
-                                },
-                                trailing = { Chevron() },
-                                onClick = onTranslationLanguage,
-                            )
-                        }
-                    }
+                    AppearanceSettingsScreen(
+                        windowWidth = windowWidth,
+                        onOpenCustomTheme = { showCustomColorSheet = true },
+                        onSpotifyCanvasAuth = onSpotifyCanvasAuth,
+                        onLyricsSources = onLyricsSources,
+                        onTranslationLanguage = onTranslationLanguage,
+                    )
                 }
 
                 SettingsSection.LIBRARY_STORAGE -> {
@@ -2482,15 +2252,6 @@ private fun DownloadQuality.localizedLabel(): String = stringResource(
         DownloadQuality.STANDARD -> R.string.standard
         DownloadQuality.HIGH -> R.string.high
         DownloadQuality.LOSSLESS -> R.string.lossless
-    },
-)
-
-@Composable
-private fun ThemeMode.localizedLabel(): String = stringResource(
-    when (this) {
-        ThemeMode.SYSTEM -> R.string.system
-        ThemeMode.LIGHT -> R.string.light
-        ThemeMode.DARK -> R.string.dark
     },
 )
 

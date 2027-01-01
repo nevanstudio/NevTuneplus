@@ -55,13 +55,13 @@
 
 <div align="center">
 
-| Now Playing | Synced Lyrics | Music Library |
-|:-----------:|:-------------:|:-------------:|
-| <img src="https://nevtuneplus.vercel.app/assets/screenshots/now_playing_screen.png" width="240" alt="Now Playing screen" /> | <img src="https://nevtuneplus.vercel.app/assets/screenshots/half_lyrics_screen.png" width="240" alt="Synced lyrics view" /> | <img src="https://nevtuneplus.vercel.app/assets/screenshots/library_screen.png" width="240" alt="Library view" /> |
+| Home | Explore | Library |
+|:----:|:-------:|:-------:|
+| <img src="https://nevtuneplus.vercel.app/assets/screenshots/home_screen.png" width="240" alt="NevTune+ home screen" /> | <img src="https://nevtuneplus.vercel.app/assets/screenshots/explore_screen.png" width="240" alt="Explore screen" /> | <img src="https://nevtuneplus.vercel.app/assets/screenshots/library_screen.png" width="240" alt="Library screen" /> |
 
-| Artist Page | Audio Hardware Profile | Sleep Timer |
-|:-----------:|:----------------------:|:-----------:|
-| <img src="https://nevtuneplus.vercel.app/assets/screenshots/full_artist_screen.png" width="240" alt="Artist screen" /> | <img src="https://nevtuneplus.vercel.app/assets/screenshots/device_capability_screen.png" width="240" alt="Device capabilities screen" /> | <img src="https://nevtuneplus.vercel.app/assets/screenshots/sleep_timer_screen.png" width="240" alt="Sleep timer screen" /> |
+| Search | Settings |
+|:------:|:--------:|
+| <img src="https://nevtuneplus.vercel.app/assets/screenshots/search_screen.png" width="240" alt="Search screen" /> | <img src="https://nevtuneplus.vercel.app/assets/screenshots/settings_screen.png" width="240" alt="Settings screen" /> |
 
 </div>
 
