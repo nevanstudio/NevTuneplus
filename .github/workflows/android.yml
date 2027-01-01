@@ -41,9 +41,9 @@ on:
         default: true
         type: boolean
       overwrite_existing:
-        description: "Overwrite existing release notes and assets if the release already exists"
+        description: "Keep an existing release unchanged by default. Enable only to intentionally replace its notes and assets."
         required: false
-        default: true
+        default: false
         type: boolean
 
 permissions:
@@ -442,7 +442,7 @@ jobs:
         env:
           CUSTOM_NOTES: ${{ inputs.release_notes }}
           BANNER_URL: ${{ inputs.banner_url }}
-          OVERWRITE_EXISTING: ${{ inputs.overwrite_existing != false }}
+          OVERWRITE_EXISTING: ${{ inputs.overwrite_existing == true }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -524,17 +524,13 @@ jobs:
               else
                 tag_commit="$(git rev-parse "${TAG}^{commit}" 2>/dev/null || true)"
                 source_commit="$(git rev-parse HEAD)"
-                if [ -n "$tag_commit" ] && [ "$tag_commit" = "$source_commit" ]; then
-                  echo "Release $TAG already exists for this exact commit; leaving it unchanged (overwrite_existing=false)."
-                  exit 0
-                fi
-                echo "::error::Release $TAG is already published at ${tag_commit:-unknown}, but this run is building $source_commit. Enable overwrite_existing to update it, or rerun with a new tag."
-                exit 1
+                echo "::notice::Release $TAG is already public at ${tag_commit:-unknown}; leaving its notes and assets unchanged. This build is $source_commit. Use a new version tag for a public update, or enable overwrite_existing to intentionally replace the release."
+                exit 0
               fi
             else
               if [ "$asset_count" -ne 0 ] && [ "${OVERWRITE_EXISTING:-true}" != "true" ]; then
-                echo "::error::Draft release $TAG already contains assets and overwrite_existing is false."
-                exit 1
+                echo "::notice::Draft release $TAG already contains assets; leaving its notes and assets unchanged because overwrite_existing is false. Enable overwrite_existing to replace them."
+                exit 0
               fi
               echo "Reusing existing draft release for $TAG and updating release notes."
               gh release edit "$TAG" --title "NevTune+ ${VERSION_NAME}" --notes-file "$FINAL_NOTES"
